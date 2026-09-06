@@ -1,0 +1,22 @@
+[Unit]
+Description=Lead Scanner API (Hetzner public UI)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=exec
+WorkingDirectory=/var/py/bizn/leadscanner
+EnvironmentFile=/var/py/bizn/leadscanner/.env
+ExecStart=/var/py/bizn/leadscanner/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8010
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=leadscanner-api
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/py/bizn/leadscanner/storage
+
+[Install]
+WantedBy=multi-user.target

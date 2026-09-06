@@ -4,7 +4,7 @@ import pytest
 from app.models.base import Severity
 from app.scanner import console, network
 from app.scanner.analytics import _find_goals
-from app.scanner.contacts import classify_messenger, normalize_phone
+from app.scanner.contacts import classify_messenger, normalize_email, normalize_phone
 from app.scanner.forms import classify as classify_form
 
 
@@ -82,6 +82,18 @@ def test_goals_prefer_inline_over_external_scripts() -> None:
 def test_phone_normalization(href: str, expected: str) -> None:
     """+7 и 8 — один номер, иначе счётчик уникальных врёт."""
     assert normalize_phone(href) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("mailto:Sales@Example.ru?subject=КП", "sales@example.ru"),
+        ("INFO@EXAMPLE.COM", "info@example.com"),
+        ("not-an-email", ""),
+    ],
+)
+def test_email_normalization(value: str, expected: str) -> None:
+    assert normalize_email(value) == expected
 
 
 @pytest.mark.parametrize(

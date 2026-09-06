@@ -1,8 +1,4 @@
-"""FastAPI-приложение: API + минимальный интерфейс.
-
-Полноценный UI — этап 5. Сейчас здесь ровно столько, сколько нужно, чтобы
-глазами проверить результат скана.
-"""
+"""FastAPI-приложение: API и рабочий интерфейс оператора."""
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator

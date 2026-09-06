@@ -25,6 +25,7 @@ class CompanyOut(ORMModel):
     industry: str | None
     url: str
     domain: str
+    email_addresses: list[str] | None
     company_value_score: float | None
     digital_score: float | None
     problem_score: float | None
@@ -68,6 +69,7 @@ class ScanRunOut(ORMModel):
     cms_name: str | None
     cms_confidence: float | None
     analytics: dict | None
+    email_addresses: list[str] | None
     catalog_detected: bool | None
     attribution_risk: AttributionRisk | None
     attribution_detail: dict | None

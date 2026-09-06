@@ -68,6 +68,7 @@ class ScanRun(Base):
     estimated_products_count: Mapped[int | None] = mapped_column(Integer)
     phone_count: Mapped[int | None] = mapped_column(Integer)
     unique_phone_count: Mapped[int | None] = mapped_column(Integer)
+    email_addresses: Mapped[list[str] | None] = mapped_column(JSONB)
     messengers: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     https_info: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     attribution_risk: Mapped[AttributionRisk | None] = mapped_column(

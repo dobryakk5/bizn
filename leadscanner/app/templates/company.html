@@ -3,7 +3,9 @@
 {% block content %}
 <p><a href="/">&larr; Leads</a></p>
 <h1>{{ company.company_name }}</h1>
-<p class="domain"><a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a>{% if company.cohort %} · cohort {{ company.cohort }}{% endif %}</p>
+<div class="company-contacts"><span>Сайт: <a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a></span><span>Email: {% if company.email_addresses %}{% for email in company.email_addresses %}<a href="mailto:{{ email }}">{{ email }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}не найден{% endif %}</span>{% if company.inn %}<span>ИНН: {{ company.inn }}</span>{% endif %}{% if company.cohort %}<span>Cohort: {{ company.cohort }}</span>{% endif %}</div>
+
+<div class="card-actions"><button type="button" id="scan-company" {% if company.scan_status and company.scan_status.value in ('PENDING', 'RUNNING') %}disabled{% endif %}>{% if company.scan_status %}Пересчитать скоринг{% else %}Запустить скоринг{% endif %}</button><span id="scan-company-message" class="form-message"></span></div>
 
 <section class="scores"><div><span>Company Value</span><b>{{ '%.0f'|format(company.company_value_score) if company.company_value_score is not none else '—' }}</b></div><div><span>Digital</span><b>{{ '%.0f'|format(company.digital_score) if company.digital_score is not none else '—' }}</b></div><div><span>Problem</span><b>{{ '%.0f'|format(company.problem_score) if company.problem_score is not none else '—' }}</b></div><div class="total"><span>Lead Score</span><b>{{ '%.0f'|format(company.lead_score) if company.lead_score is not none else '—' }}</b></div></section>
 {% if why_interesting %}<section><h2>Почему компания интересна</h2><ul class="why">{% for item in why_interesting %}<li>{{ item }}</li>{% endfor %}</ul></section>{% endif %}
@@ -22,5 +24,6 @@
 <script>
 document.querySelector('#company-review')?.addEventListener('submit', async (event) => { event.preventDefault(); const form = event.currentTarget; const response = await fetch('/api/companies/{{ company.id }}', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(form)))}); document.querySelector('#company-review-message').textContent = response.ok ? 'Сохранено' : 'Не удалось сохранить'; });
 document.querySelectorAll('.issue-review').forEach((form) => form.addEventListener('submit', async (event) => { event.preventDefault(); const verdict = event.submitter.value; const response = await fetch('/api/issues/' + form.dataset.issueId + '/review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verdict, comment: new FormData(form).get('comment') || null})}); form.querySelector('.form-message').textContent = response.ok ? verdict : 'Ошибка'; }));
+document.querySelector('#scan-company')?.addEventListener('click', async (event) => { const button = event.currentTarget; const message = document.querySelector('#scan-company-message'); button.disabled = true; message.textContent = 'Добавляю в очередь…'; const response = await fetch('/api/companies/{{ company.id }}/scan', {method: 'POST'}); if (response.ok) { message.textContent = 'Запущено. Обновляю страницу…'; setTimeout(() => location.reload(), 1000); } else { message.textContent = 'Не удалось запустить'; button.disabled = false; } });
 </script>
 {% endblock %}

@@ -61,6 +61,7 @@ async def test_worker_scans_and_persists(session, fixture_site) -> None:
     # атрибуция и conversion tracking (этап 3) реально доезжают до БД
     assert run.attribution_risk is AttributionRisk.MEDIUM_RISK
     assert run.attribution_detail and run.attribution_detail["steps"]
+    assert run.email_addresses == ["sales@promnasos.test"]
 
     forms = list((await session.execute(select(ScanForm))).scalars())
     statuses = {f.form_type.value: f.analytics_tracking_status for f in forms}
@@ -74,6 +75,7 @@ async def test_worker_scans_and_persists(session, fixture_site) -> None:
         91 * 0.35 + float(run.digital_score) * 0.20 + float(run.problem_score) * 0.45, abs=0.01
     )
     assert float(company.lead_score) == float(run.lead_score)
+    assert company.email_addresses == ["sales@promnasos.test"]
 
     issues = list((await session.execute(select(ScanIssue))).scalars())
     assert any(i.score_points > 0 for i in issues), "ни одна проблема не получила баллов"

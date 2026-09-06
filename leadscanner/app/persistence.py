@@ -45,6 +45,7 @@ async def save_scan_result(session: AsyncSession, run: ScanRun, result: ScanResu
     run.estimated_products_count = result.estimated_products_count
     run.phone_count = result.phone_count
     run.unique_phone_count = result.unique_phone_count
+    run.email_addresses = result.email_addresses
     run.messengers = result.messengers
     run.attribution_risk = (
         AttributionRisk(result.attribution_risk) if result.attribution_risk else None
@@ -183,6 +184,11 @@ async def _update_company(session: AsyncSession, run: ScanRun, result: ScanResul
         has_forms = any(page.forms for page in result.pages)
         systems = set((result.analytics or {}).get("systems") or [])
         severities = {issue.severity for issue in result.issues}
+        stored_emails = (
+            await session.execute(
+                select(Company.email_addresses).where(Company.id == run.company_id)
+            )
+        ).scalar_one_or_none() or []
         values |= {
             "digital_score": result.digital_score,
             "problem_score": result.problem_score,
@@ -193,6 +199,7 @@ async def _update_company(session: AsyncSession, run: ScanRun, result: ScanResul
             "has_catalog": bool(result.catalog_detected),
             "has_high_issue": Severity.HIGH in severities or Severity.CRITICAL in severities,
             "has_critical_issue": Severity.CRITICAL in severities,
+            "email_addresses": sorted(set(stored_emails) | set(result.email_addresses or [])),
         }
     await session.execute(
         update(Company).where(Company.id == run.company_id).values(**values)

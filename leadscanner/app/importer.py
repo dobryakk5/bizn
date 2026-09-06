@@ -1,6 +1,6 @@
 """Импорт компаний из CSV (ТЗ §45).
 
-Ожидаемые колонки: company_name, inn, url, industry, company_value_score, cohort.
+Ожидаемые колонки: company_name, inn, url, email, industry, company_value_score, cohort.
 Порядок колонок значения не имеет, лишние игнорируются.
 """
 import csv
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Company
 from app.scanner.urls import extract_domain, normalize_url
+from app.scanner.contacts import normalize_email
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,7 @@ async def import_csv(session: AsyncSession, content: bytes) -> ImportReport:
                 inn=row.get("inn") or None,
                 url=url,
                 domain=domain,
+                email_addresses=_parse_emails(row.get("email", "") or row.get("emails", "")) or None,
                 industry=row.get("industry") or None,
                 company_value_score=score,
                 cohort=row.get("cohort") or None,
@@ -119,6 +121,12 @@ def _parse_score(value: str) -> tuple[float | None, str | None]:
     if not 0 <= score <= 100:
         return None, f"company_value_score вне диапазона 0-100: {score}"
     return score, None
+
+
+def _parse_emails(value: str) -> list[str]:
+    emails = {normalize_email(item.strip()) for item in value.replace(",", ";").split(";")}
+    emails.discard("")
+    return sorted(emails)
 
 
 def _decode(content: bytes) -> str:

@@ -150,6 +150,26 @@ async def test_leads_page_renders(client) -> None:
     assert "Leads" in response.text
 
 
+async def test_leads_page_has_contacts_scores_and_scan_controls(client, session) -> None:
+    session.add(
+        Company(
+            company_name="Проверяемая компания",
+            url="https://checked.ru",
+            domain="checked.ru",
+            email_addresses=["sales@checked.ru"],
+            lead_score=87,
+        )
+    )
+    await session.commit()
+
+    response = await client.get("/")
+
+    assert "sales@checked.ru" in response.text
+    assert "https://checked.ru" in response.text
+    assert "scan-selected" in response.text
+    assert "data-company-id" in response.text
+
+
 async def test_diagnostics_endpoints(client, session) -> None:
     company = Company(company_name="A", url="https://a.ru", domain="a.ru")
     session.add(company)

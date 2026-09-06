@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Leads{% endblock %}
 {% block content %}
-<h1>Leads</h1>
+<div class="page-heading"><div><h1>Компании</h1><p class="meta">Выберите одну или несколько компаний и запустите скоринг.</p></div><div id="queue-status" class="queue-status">Очередь: загрузка…</div></div>
 <form class="filters" method="get">
   <label>Отрасль<select name="industry"><option value="">Все</option>{% for item in industries %}<option value="{{ item }}" {% if filters.industry == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
   <label>Cohort<select name="cohort"><option value="">Все</option>{% for item in cohorts %}<option value="{{ item }}" {% if filters.cohort == item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
@@ -21,20 +21,81 @@
 {% if not companies %}
   <p class="empty">По этому фильтру компаний нет. Загрузите CSV через <code>POST /api/companies/import</code>.</p>
 {% else %}
+<div class="scan-toolbar">
+  <label class="select-all"><input type="checkbox" id="select-all"> Выбрать всё на странице</label>
+  <button type="button" id="scan-selected" disabled>Запустить скоринг выбранных</button>
+  <span id="selection-count" class="meta">Выбрано: 0</span>
+  <span id="scan-message" class="form-message"></span>
+</div>
 <p class="meta">Показано {{ companies|length }} компаний.</p>
-<table class="leads">
-  <thead><tr><th>Компания</th><th>Отрасль</th><th>CMS</th><th class="num">Company</th><th class="num">Digital</th><th class="num">Problems</th><th class="num">Lead</th><th>Скан</th><th>Статус</th></tr></thead>
+<div class="table-wrap"><table class="leads">
+  <thead><tr><th class="check"></th><th>Компания</th><th>Сайт</th><th>Email</th><th>Отрасль</th><th>CMS</th><th class="num">Company</th><th class="num">Digital</th><th class="num">Problems</th><th class="num">Lead</th><th>Скан</th><th>Действие</th></tr></thead>
   <tbody>{% for c in companies %}
     <tr>
-      <td><a href="/companies/{{ c.id }}">{{ c.company_name }}</a><br><span class="domain">{{ c.domain }}{% if c.cohort %} · {{ c.cohort }}{% endif %}</span></td>
+      <td class="check"><input class="company-select" type="checkbox" value="{{ c.id }}" {% if c.scan_status and c.scan_status.value in ('PENDING', 'RUNNING') %}disabled{% endif %}></td>
+      <td><a href="/companies/{{ c.id }}">{{ c.company_name }}</a><br><span class="domain">{% if c.inn %}ИНН {{ c.inn }}{% endif %}{% if c.cohort %} · {{ c.cohort }}{% endif %}</span></td>
+      <td><a href="{{ c.url }}" rel="noopener noreferrer" target="_blank">{{ c.domain }}</a></td>
+      <td class="emails">{% if c.email_addresses %}{% for email in c.email_addresses %}<a href="mailto:{{ email }}">{{ email }}</a>{% endfor %}{% else %}—{% endif %}</td>
       <td>{{ c.industry or '—' }}</td><td>{{ c.cms_name or '—' }}</td>
       <td class="num">{{ '%.0f'|format(c.company_value_score) if c.company_value_score is not none else '—' }}</td>
       <td class="num">{{ '%.0f'|format(c.digital_score) if c.digital_score is not none else '—' }}</td>
       <td class="num">{{ '%.0f'|format(c.problem_score) if c.problem_score is not none else '—' }}</td>
       <td class="num strong">{{ '%.0f'|format(c.lead_score) if c.lead_score is not none else '—' }}{% if c.lead_score is not none and c.lead_score >= 80 %} 🔥{% endif %}</td>
-      <td>{{ c.scan_status.value if c.scan_status else '—' }}</td><td>{{ c.lead_status.value }}</td>
+      <td><span class="status status-{{ (c.scan_status.value if c.scan_status else 'new')|lower }}">{{ c.scan_status.value if c.scan_status else 'НЕ ЗАПУЩЕН' }}</span></td>
+      <td><button type="button" class="scan-one secondary" data-company-id="{{ c.id }}" {% if c.scan_status and c.scan_status.value in ('PENDING', 'RUNNING') %}disabled{% endif %}>{% if c.scan_status %}Пересчитать{% else %}Запустить{% endif %}</button></td>
     </tr>
   {% endfor %}</tbody>
-</table>
+</table></div>
 {% endif %}
+<script>
+const boxes = [...document.querySelectorAll('.company-select')];
+const selectAll = document.querySelector('#select-all');
+const selectedButton = document.querySelector('#scan-selected');
+const selectedCount = document.querySelector('#selection-count');
+const scanMessage = document.querySelector('#scan-message');
+
+function updateSelection() {
+  const count = boxes.filter((box) => box.checked).length;
+  selectedCount.textContent = `Выбрано: ${count}`;
+  selectedButton.disabled = count === 0;
+  if (selectAll) selectAll.checked = count > 0 && count === boxes.filter((box) => !box.disabled).length;
+}
+boxes.forEach((box) => box.addEventListener('change', updateSelection));
+selectAll?.addEventListener('change', () => {
+  boxes.filter((box) => !box.disabled).forEach((box) => { box.checked = selectAll.checked; });
+  updateSelection();
+});
+
+async function enqueue(ids) {
+  scanMessage.textContent = 'Добавляю в очередь…';
+  const response = await fetch('/api/scans/batch', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({company_ids: ids}),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || 'Ошибка запуска');
+  scanMessage.textContent = `В очередь добавлено: ${data.queued}`;
+  setTimeout(() => location.reload(), 900);
+}
+
+selectedButton?.addEventListener('click', async () => {
+  const ids = boxes.filter((box) => box.checked).map((box) => Number(box.value));
+  selectedButton.disabled = true;
+  try { await enqueue(ids); } catch (error) { scanMessage.textContent = error.message; updateSelection(); }
+});
+document.querySelectorAll('.scan-one').forEach((button) => button.addEventListener('click', async () => {
+  button.disabled = true;
+  try { await enqueue([Number(button.dataset.companyId)]); } catch (error) { scanMessage.textContent = error.message; button.disabled = false; }
+}));
+
+async function updateQueue() {
+  const badge = document.querySelector('#queue-status');
+  try {
+    const queue = await (await fetch('/api/scans/queue')).json();
+    badge.textContent = `Очередь: ${queue.PENDING || 0} · выполняется: ${queue.RUNNING || 0}`;
+  } catch (_) { badge.textContent = 'Очередь недоступна'; }
+}
+updateQueue();
+setInterval(updateQueue, 5000);
+</script>
 {% endblock %}

@@ -67,6 +67,10 @@ def test_detects_phones_and_messengers(scanned) -> None:
     assert {"Telegram", "WhatsApp"} <= messengers
 
 
+def test_detects_company_email(scanned) -> None:
+    assert "sales@promnasos.test" in scanned.email_addresses
+
+
 def test_finds_broken_ajax_endpoint(scanned) -> None:
     """AC-5: живой AJAX с HTTP 500 — главная находка сканера (ТЗ §17)."""
     issue = next(i for i in scanned.issues if i.issue_type == "FORM_API_5XX")

@@ -13,8 +13,31 @@ logger = logging.getLogger(__name__)
 
 async def enqueue(session: AsyncSession, company_ids: list[int]) -> list[ScanRun]:
     """Ставит компании в очередь. Новый run, старые не трогаются (ТЗ §7)."""
+    requested_ids = list(dict.fromkeys(company_ids))
+    if not requested_ids:
+        return []
+    existing_ids = set(
+        (
+            await session.execute(
+                select(Company.id).where(Company.id.in_(requested_ids))
+            )
+        ).scalars()
+    )
+    active_ids = set(
+        (
+            await session.execute(
+                select(ScanRun.company_id).where(
+                    ScanRun.company_id.in_(requested_ids),
+                    ScanRun.status.in_((ScanStatus.PENDING, ScanStatus.RUNNING)),
+                )
+            )
+        ).scalars()
+    )
     runs: list[ScanRun] = []
-    for company_id in company_ids:
+    queued_ids: list[int] = []
+    for company_id in requested_ids:
+        if company_id not in existing_ids or company_id in active_ids:
+            continue
         run = ScanRun(
             company_id=company_id,
             status=ScanStatus.PENDING,
@@ -22,12 +45,13 @@ async def enqueue(session: AsyncSession, company_ids: list[int]) -> list[ScanRun
         )
         session.add(run)
         runs.append(run)
+        queued_ids.append(company_id)
 
     if runs:
         await session.flush()
         await session.execute(
             update(Company)
-            .where(Company.id.in_(company_ids))
+            .where(Company.id.in_(queued_ids))
             .values(scan_status=ScanStatus.PENDING)
         )
     return runs

@@ -73,3 +73,16 @@ async def test_import_requires_mandatory_columns(session) -> None:
 
     assert report.created == 0
     assert "company_name" in report.errors[0].reason
+
+
+async def test_import_accepts_optional_emails(session) -> None:
+    content = (
+        "company_name,url,email\n"
+        "ООО Почта,https://mail-company.ru,Sales@Mail-Company.ru;info@mail-company.ru\n"
+    ).encode()
+
+    report = await import_csv(session, content)
+
+    assert report.created == 1
+    company = (await session.execute(select(Company))).scalar_one()
+    assert company.email_addresses == ["info@mail-company.ru", "sales@mail-company.ru"]

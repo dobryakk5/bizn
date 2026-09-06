@@ -105,5 +105,11 @@ curl -s localhost:8010/health
 ```bash
 ssh hetz systemctl status leadscanner-api leadscanner-worker
 ssh hetz journalctl -u leadscanner-worker -f
-curl -s hetz-host:8010/health   # либо через SSH-туннель, порт наружу не открыт
+curl -s http://178.104.150.180:8010/health
 ```
+
+Для прямого доступа к рабочему интерфейсу установлен отдельный unit
+`leadscanner-api-hetz.service`: API слушает `0.0.0.0:8010`. Интерфейс доступен
+по адресу `http://178.104.150.180:8010/`. Это тестовая конфигурация без TLS и
+авторизации; перед хранением чувствительных данных нужен reverse proxy с HTTPS
+и входом по паролю.

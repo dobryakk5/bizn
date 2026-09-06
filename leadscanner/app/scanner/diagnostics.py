@@ -131,12 +131,14 @@ class Diagnostics:
         result.catalog_has_filters = any(s.startswith("фильтры:") for s in catalog_result.signals)
 
         phones: set[str] = set()
+        emails: set[str] = set()
         text_only: set[str] = set()
         messengers: list[dict[str, Any]] = []
         seen_messengers: set[tuple[str, str]] = set()
         phone_links = 0
         for item in self.contacts_by_page:
             phones.update(item.phones)
+            emails.update(item.emails)
             text_only.update(item.text_only_phones)
             phone_links += item.phone_link_count
             for messenger in item.messengers:
@@ -147,6 +149,7 @@ class Diagnostics:
 
         result.phone_count = phone_links
         result.unique_phone_count = len(phones)
+        result.email_addresses = sorted(emails)
         result.unique_phones = sorted(phones)
         result.messengers = messengers
         result.text_only_phones = sorted(text_only - phones)

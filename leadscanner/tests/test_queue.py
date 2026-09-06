@@ -27,6 +27,17 @@ async def test_enqueue_and_claim(session) -> None:
     assert await queue.claim_next(session) is None, "задача выдана дважды"
 
 
+async def test_enqueue_skips_company_with_active_scan(session) -> None:
+    company = await _company(session)
+    first = await queue.enqueue(session, [company.id])
+    await session.commit()
+
+    repeated = await queue.enqueue(session, [company.id, company.id])
+
+    assert len(first) == 1
+    assert repeated == []
+
+
 async def test_repeat_scan_keeps_history(session) -> None:
     """AC-14: повторный скан не уничтожает предыдущий (ТЗ §7)."""
     company = await _company(session)

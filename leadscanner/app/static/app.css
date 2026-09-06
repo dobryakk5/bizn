@@ -3,7 +3,7 @@
 body { margin: 0; font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
 .topbar { border-bottom: 1px solid var(--line); padding: 12px 24px; }
 .brand { font-weight: 600; text-decoration: none; color: inherit; }
-main { padding: 24px; max-width: 1200px; }
+main { padding: 24px; max-width: 1600px; }
 h1 { font-size: 20px; margin: 0 0 16px; }
 .empty { color: var(--muted); }
 table.leads { width: 100%; border-collapse: collapse; }
@@ -11,6 +11,21 @@ table.leads th, table.leads td { padding: 8px 10px; border-bottom: 1px solid var
 table.leads th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 table.leads td.num, table.leads th.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.leads td.strong { font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+.check { width: 32px; text-align: center !important; }
+.emails a { display: block; white-space: nowrap; }
+.page-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.page-heading h1, .page-heading p { margin-bottom: 2px; }
+.queue-status { border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.scan-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 6px; }
+.select-all { display: flex; align-items: center; gap: 5px; }
+.secondary { padding: 4px 7px; white-space: nowrap; }
+.status { font-size: 11px; white-space: nowrap; }
+.status-completed, .status-partial { color: #15803d; }
+.status-pending, .status-running { color: #b45309; }
+.status-failed, .status-blocked { color: #b42318; }
+.company-contacts { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); }
+.card-actions { display: flex; align-items: center; gap: 10px; margin: 14px 0; }
 .domain { color: var(--muted); font-size: 12px; }
 a { color: var(--accent); }
 .scores { display: flex; gap: 24px; margin: 16px 0; }

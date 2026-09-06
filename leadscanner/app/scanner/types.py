@@ -139,6 +139,7 @@ class ScanResult:
     catalog_has_filters: bool = False
     phone_count: int | None = None
     unique_phone_count: int | None = None
+    email_addresses: list[str] | None = None
     # нормализованные номера сайта — по ним считается сигнал "несколько
     # филиалов" в Digital Score (ТЗ §27), см. scoring._phone_area_codes
     unique_phones: list[str] | None = None
