@@ -1,0 +1,28 @@
+[Unit]
+Description=Lead Scanner API
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=exec
+User=leadscanner
+Group=leadscanner
+WorkingDirectory=/opt/leadscanner
+EnvironmentFile=/opt/leadscanner/.env
+ExecStart=/opt/leadscanner/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+
+# логи уходят в journald (ТЗ §60)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=leadscanner-api
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/leadscanner
+
+[Install]
+WantedBy=multi-user.target

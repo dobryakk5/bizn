@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ company.company_name }}{% endblock %}
+{% block content %}
+<p><a href="/">&larr; Leads</a></p>
+<h1>{{ company.company_name }}</h1>
+<p class="domain"><a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a></p>
+
+<section class="scores">
+  <div><span>Company Value</span><b>{{ '%.0f'|format(company.company_value_score) if company.company_value_score is not none else '—' }}</b></div>
+  <div><span>Digital</span><b>{{ '%.0f'|format(company.digital_score) if company.digital_score is not none else '—' }}</b></div>
+  <div><span>Problem</span><b>{{ '%.0f'|format(company.problem_score) if company.problem_score is not none else '—' }}</b></div>
+  <div class="total"><span>Lead Score</span><b>{{ '%.0f'|format(company.lead_score) if company.lead_score is not none else '—' }}</b></div>
+</section>
+
+{% if run %}
+<p class="meta">Скан #{{ run.id }} — {{ run.status.value }},
+  страниц {{ run.pages_scanned }}/{{ run.pages_discovered }},
+  scanner {{ run.scanner_version }}{% if run.error_message %}, ошибка: {{ run.error_message }}{% endif %}</p>
+
+<h2>Проблемы</h2>
+{% if issues %}
+<ul class="issues">
+  {% for i in issues %}
+  <li class="sev-{{ i.severity.value|lower }}">
+    <b>{{ i.severity.value }}</b> {{ i.title }}
+    <span class="conf">confidence {{ '%.2f'|format(i.confidence) }}</span>
+    {% if i.description %}<p>{{ i.description }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="empty">Проблем не зафиксировано.</p>{% endif %}
+
+<h2>Страницы</h2>
+<table class="leads">
+  <thead><tr><th>Тип</th><th>URL</th><th class="num">HTTP</th><th class="num">Формы</th><th class="num">JS-ошибки</th><th class="num">Сеть</th><th>Screenshot</th></tr></thead>
+  <tbody>
+  {% for p in pages %}
+    <tr>
+      <td>{{ p.page_type.value }}</td>
+      <td><a href="{{ p.final_url or p.url }}" rel="noopener noreferrer" target="_blank">{{ p.url }}</a>{% if p.error_message %}<br><span class="domain">{{ p.error_message }}</span>{% endif %}</td>
+      <td class="num">{{ p.http_status or '—' }}</td>
+      <td class="num">{{ p.forms_count }}</td>
+      <td class="num">{{ p.console_error_count }}</td>
+      <td class="num">{{ p.failed_request_count }}</td>
+      <td>{% if p.screenshot_path %}<a href="/screenshots/{{ p.screenshot_path }}" target="_blank">Открыть</a>{% else %}—{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Компания ещё не сканировалась.</p>
+{% endif %}
+{% endblock %}

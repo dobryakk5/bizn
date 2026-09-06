@@ -1,0 +1,34 @@
+[Unit]
+Description=Lead Scanner worker (Playwright)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=exec
+User=leadscanner
+Group=leadscanner
+WorkingDirectory=/opt/leadscanner
+EnvironmentFile=/opt/leadscanner/.env
+ExecStart=/opt/leadscanner/.venv/bin/python -m app.workers.scanner_worker
+Restart=on-failure
+RestartSec=10
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=leadscanner-worker
+
+# Chromium нужно место под /tmp и общая память
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/leadscanner
+# Chromium держит несколько процессов на контекст
+TasksMax=4096
+
+# мягкая остановка: даём доскан в работе завершиться
+KillSignal=SIGTERM
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

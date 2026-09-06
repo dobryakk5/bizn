@@ -1,0 +1,15 @@
+.DS_Store
+
+# Local data extracts and archives are source inputs, not source code.
+data-*/
+*.zip
+*.xml
+
+# Lead Scanner runtime state and secrets.
+leadscanner/.env
+leadscanner/.venv/
+leadscanner/storage/
+leadscanner/.pytest_cache/
+leadscanner/**/__pycache__/
+leadscanner/**/*.py[cod]
+leadscanner/leadscanner.egg-info/

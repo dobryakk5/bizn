@@ -1,0 +1,113 @@
+"""Endpoints по компаниям (ТЗ §46)."""
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.db import get_session
+from app.importer import import_csv
+from app.models import Company
+from app.models.base import LeadStatus, ScanStatus
+from app.schemas import (
+    CompanyDetail,
+    CompanyOut,
+    CompanyPatch,
+    ImportReportOut,
+    ScanRunOut,
+)
+from app.workers import queue
+
+router = APIRouter(prefix="/api/companies", tags=["companies"])
+
+
+@router.post("/import", response_model=ImportReportOut)
+async def import_companies(
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_session),
+) -> ImportReportOut:
+    report = await import_csv(session, await file.read())
+    return ImportReportOut(
+        created=report.created,
+        skipped_duplicates=report.skipped_duplicates,
+        errors=[e.__dict__ for e in report.errors],  # type: ignore[arg-type]
+        total=report.total,
+    )
+
+
+@router.get("", response_model=list[CompanyOut])
+async def list_companies(
+    session: AsyncSession = Depends(get_session),
+    industry: str | None = None,
+    lead_status: LeadStatus | None = None,
+    scan_status: ScanStatus | None = None,
+    min_lead_score: float | None = Query(None, ge=0, le=100),
+    min_problem_score: float | None = Query(None, ge=0, le=100),
+    min_digital_score: float | None = Query(None, ge=0, le=100),
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> list[Company]:
+    stmt = select(Company)
+    if industry:
+        stmt = stmt.where(Company.industry == industry)
+    if lead_status:
+        stmt = stmt.where(Company.lead_status == lead_status)
+    if scan_status:
+        stmt = stmt.where(Company.scan_status == scan_status)
+    if min_lead_score is not None:
+        stmt = stmt.where(Company.lead_score >= min_lead_score)
+    if min_problem_score is not None:
+        stmt = stmt.where(Company.problem_score >= min_problem_score)
+    if min_digital_score is not None:
+        stmt = stmt.where(Company.digital_score >= min_digital_score)
+
+    # сортировка по умолчанию — Lead Score DESC (ТЗ §36)
+    stmt = stmt.order_by(Company.lead_score.desc().nullslast(), Company.id).limit(limit).offset(offset)
+    return list((await session.execute(stmt)).scalars())
+
+
+@router.get("/{company_id}", response_model=CompanyDetail)
+async def get_company(
+    company_id: int, session: AsyncSession = Depends(get_session)
+) -> Company:
+    stmt = (
+        select(Company)
+        .where(Company.id == company_id)
+        .options(selectinload(Company.scan_runs))
+    )
+    company = (await session.execute(stmt)).scalar_one_or_none()
+    if company is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
+    return company
+
+
+@router.patch("/{company_id}", response_model=CompanyOut)
+async def patch_company(
+    company_id: int,
+    payload: CompanyPatch,
+    session: AsyncSession = Depends(get_session),
+) -> Company:
+    """Ручной статус лида и внутренние заметки (ТЗ §43-44)."""
+    company = await session.get(Company, company_id)
+    if company is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
+    if payload.lead_status is not None:
+        company.lead_status = payload.lead_status
+    if payload.internal_notes is not None:
+        company.internal_notes = payload.internal_notes
+    await session.commit()
+    await session.refresh(company)
+    return company
+
+
+@router.post("/{company_id}/scan", response_model=ScanRunOut, status_code=status.HTTP_202_ACCEPTED)
+async def scan_company(
+    company_id: int, session: AsyncSession = Depends(get_session)
+) -> object:
+    """Ставит компанию в очередь. Сам скан делает worker, не HTTP-запрос (ТЗ §48)."""
+    company = await session.get(Company, company_id)
+    if company is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
+    runs = await queue.enqueue(session, [company_id])
+    await session.commit()
+    await session.refresh(runs[0])
+    return runs[0]
