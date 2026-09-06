@@ -77,13 +77,20 @@ API слушает только `127.0.0.1:8000`. Наружу — через ng
 
 ## Обновление
 
+В текущей первой версии production не является Git checkout. Доставляйте
+проверенный рабочий каталог с машины разработки, затем применяйте миграцию и
+перезапускайте сервисы:
 
 ```bash
-cd /opt/leadscanner && git pull
+cd /var/py/bizn/leadscanner
 .venv/bin/pip install -e .
 .venv/bin/alembic upgrade head
 systemctl restart leadscanner-api leadscanner-worker
+curl -s localhost:8010/health
 ```
+
+Локальный Git baseline находится в корне `bizn/`; `.env`, storage и исходные
+выгрузки ФНС в него не попадают.
 
 ## Фактический прод (hetz)
 

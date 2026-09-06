@@ -10,10 +10,10 @@
 |------|-----------|--------|
 | 1. Core | модели, миграции, импорт CSV, очередь, обход сайта, скриншоты | готов |
 | 2. Diagnostics | CMS, аналитика, формы, console, network, каталог, контакты | готов |
-| 3. Attribution | UTM/yclid, cookies, storage, hidden-поля, конверсионные события | — |
+| 3. Attribution | UTM/yclid, cookies, storage, hidden-поля, конверсионные события | готов |
 | 4. Scoring | Digital / Problem / Lead Score, severity, confidence | готов |
-| 5. UI | список лидов, фильтры, карточка, diagnostics | базовый каркас |
-| 6. Pilot | 100 компаний, ручная проверка TOP-20 | — |
+| 5. UI | список лидов, фильтры, карточка, diagnostics | готов |
+| 6. Pilot | 100 компаний, ручная проверка TOP-20 | подготовка cohort |
 
 ## Локальный запуск
 
@@ -55,7 +55,19 @@ curl -F file=@companies.csv localhost:8000/api/companies/import
 curl -X POST localhost:8000/api/scans/batch -H 'Content-Type: application/json' -d '{"all_pending": true}'
 ```
 
-Формат CSV: `company_name,inn,url,industry,company_value_score`.
+Формат CSV: `company_name,inn,url,industry,company_value_score`; необязательная
+колонка `cohort` отделяет пилот и последующие загрузки в списке лидов.
+
+## Pilot cohort
+
+Mobile-аудит включён с версии scanner `0.2.0`: на viewport 390×844 он
+проверяет horizontal overflow и недоступность важных CTA/полей. В Problem Score
+попадает только подтверждённая недоступность CTA или поля, простой overflow
+остаётся диагностикой.
+
+Подготовка компаний из `equip_candidates` живёт рядом с исходными данными, а
+не в сервисе: [../pilot/README.md](../pilot/README.md). Сканер по-прежнему
+принимает только готовый CSV.
 
 ## Тесты
 

@@ -2,7 +2,16 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.base import LeadStatus, PageType, ReviewVerdict, ScanStatus, Severity
+from app.models.base import (
+    AttributionRisk,
+    FormType,
+    LeadStatus,
+    PageType,
+    ReviewVerdict,
+    ScanStatus,
+    Severity,
+    TrackingStatus,
+)
 
 
 class ORMModel(BaseModel):
@@ -20,6 +29,13 @@ class CompanyOut(ORMModel):
     digital_score: float | None
     problem_score: float | None
     lead_score: float | None
+    cms_name: str | None
+    has_metrika: bool | None
+    has_forms: bool | None
+    has_catalog: bool | None
+    has_high_issue: bool | None
+    has_critical_issue: bool | None
+    cohort: str | None
     scan_status: ScanStatus | None
     lead_status: LeadStatus
     last_scan_at: datetime | None
@@ -51,6 +67,11 @@ class ScanRunOut(ORMModel):
     lead_score: float | None
     cms_name: str | None
     cms_confidence: float | None
+    analytics: dict | None
+    catalog_detected: bool | None
+    attribution_risk: AttributionRisk | None
+    attribution_detail: dict | None
+    mobile_issues: list[dict] | None
     error_message: str | None
     scanner_version: str
     scoring_version: int | None
@@ -85,6 +106,53 @@ class ScanIssueOut(ORMModel):
     score_points: float
 
 
+class ScanConsoleLogOut(ORMModel):
+    id: int
+    page_id: int | None
+    page_url: str
+    message: str
+    log_type: str
+    severity: Severity
+    location: str | None
+    occurred_at: datetime
+
+
+class ScanNetworkLogOut(ORMModel):
+    id: int
+    page_id: int | None
+    page_url: str
+    url: str
+    method: str
+    resource_type: str | None
+    status: int | None
+    failed: bool
+    failure_reason: str | None
+    is_third_party: bool
+    severity: Severity
+
+
+class ScanFormOut(ORMModel):
+    id: int
+    page_id: int
+    page_url: str
+    form_type: FormType
+    selector: str | None
+    action: str | None
+    method: str | None
+    is_native_form: bool
+    fields: list[dict] | None
+    required_fields: list[str] | None
+    submit_button_text: str | None
+    has_phone: bool
+    has_email: bool
+    has_name: bool
+    inline_handlers: list[str] | None
+    event_listeners: list[dict] | None
+    analytics_events: list[dict] | None
+    analytics_tracking_status: TrackingStatus | None
+    hidden_attribution_fields: list[str] | None
+
+
 class ImportRowError(BaseModel):
     line: int
     company_name: str
@@ -103,6 +171,7 @@ class BatchScanRequest(BaseModel):
 
     company_ids: list[int] | None = None
     all_pending: bool = False
+    cohort: str | None = None
 
 
 class BatchScanResponse(BaseModel):

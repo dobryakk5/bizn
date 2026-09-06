@@ -10,6 +10,7 @@ from app.config import settings
 from app.models.base import PageType, ScanStatus
 from app.scanner.browser import BrowserPool, is_cert_error, navigate
 from app.scanner import attribution as attribution_module
+from app.scanner import mobile as mobile_module
 from app.scanner import issues as issue_builder
 from app.scanner import scoring
 from app.scanner.crawler import Crawler
@@ -126,6 +127,16 @@ async def scan_company(
                         )
                 result.attribution_risk = attribution_result.risk.value
                 result.attribution_detail = attribution_result.as_dict()
+
+                async with pool.context(
+                    domain, mobile=True, ignore_https_errors=ignore_https
+                ) as (mobile_context, mobile_guard):
+                    result.mobile_issues = await mobile_module.inspect(mobile_context, result.pages)
+                    if mobile_guard.blocked:
+                        logger.info(
+                            "mobile audit blocked outbound writes",
+                            extra={"scan_id": scan_id, "count": len(mobile_guard.blocked)},
+                        )
 
             result.issues = issue_builder.collect(result)
 

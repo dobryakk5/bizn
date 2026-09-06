@@ -1,7 +1,7 @@
 """Компания — вход сканера (ТЗ §6)."""
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, Index, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +27,16 @@ class Company(Base, TimestampMixin):
     digital_score: Mapped[float | None] = mapped_column(Numeric(5, 2))
     problem_score: Mapped[float | None] = mapped_column(Numeric(5, 2))
     lead_score: Mapped[float | None] = mapped_column(Numeric(5, 2))
+
+    # Витрина последнего успешного скана для фильтров списка лидов.
+    cms_name: Mapped[str | None] = mapped_column(String(50), index=True)
+    has_metrika: Mapped[bool | None] = mapped_column(Boolean)
+    has_forms: Mapped[bool | None] = mapped_column(Boolean)
+    has_catalog: Mapped[bool | None] = mapped_column(Boolean)
+    has_high_issue: Mapped[bool | None] = mapped_column(Boolean)
+    has_critical_issue: Mapped[bool | None] = mapped_column(Boolean)
+    # Нужен, чтобы пилоты и последующие загрузки не смешивались в TOP-N.
+    cohort: Mapped[str | None] = mapped_column(String(80), index=True)
 
     scan_status: Mapped[ScanStatus | None] = mapped_column(
         PgEnum(ScanStatus, name="scan_status", create_type=False)

@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import get_session
+from app.company_filters import CompanyFilters, apply_company_filters
 from app.importer import import_csv
 from app.models import Company
 from app.models.base import LeadStatus, ScanStatus
@@ -43,22 +44,26 @@ async def list_companies(
     min_lead_score: float | None = Query(None, ge=0, le=100),
     min_problem_score: float | None = Query(None, ge=0, le=100),
     min_digital_score: float | None = Query(None, ge=0, le=100),
+    cohort: str | None = None,
+    cms_name: str | None = None,
+    has_metrika: bool | None = None,
+    has_forms: bool | None = None,
+    has_catalog: bool | None = None,
+    has_high_issue: bool | None = None,
+    has_critical_issue: bool | None = None,
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ) -> list[Company]:
-    stmt = select(Company)
-    if industry:
-        stmt = stmt.where(Company.industry == industry)
-    if lead_status:
-        stmt = stmt.where(Company.lead_status == lead_status)
-    if scan_status:
-        stmt = stmt.where(Company.scan_status == scan_status)
-    if min_lead_score is not None:
-        stmt = stmt.where(Company.lead_score >= min_lead_score)
-    if min_problem_score is not None:
-        stmt = stmt.where(Company.problem_score >= min_problem_score)
-    if min_digital_score is not None:
-        stmt = stmt.where(Company.digital_score >= min_digital_score)
+    stmt = apply_company_filters(
+        select(Company),
+        CompanyFilters(
+            industry=industry, cohort=cohort, lead_status=lead_status, scan_status=scan_status,
+            min_lead_score=min_lead_score, min_problem_score=min_problem_score,
+            min_digital_score=min_digital_score, cms_name=cms_name, has_metrika=has_metrika,
+            has_forms=has_forms, has_catalog=has_catalog, has_high_issue=has_high_issue,
+            has_critical_issue=has_critical_issue,
+        ),
+    )
 
     # сортировка по умолчанию — Lead Score DESC (ТЗ §36)
     stmt = stmt.order_by(Company.lead_score.desc().nullslast(), Company.id).limit(limit).offset(offset)

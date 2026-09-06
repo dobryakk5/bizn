@@ -13,3 +13,6 @@ leadscanner/.pytest_cache/
 leadscanner/**/__pycache__/
 leadscanner/**/*.py[cod]
 leadscanner/leadscanner.egg-info/
+
+# Pilot exports can contain commercial source data and verified websites.
+pilot/*.csv

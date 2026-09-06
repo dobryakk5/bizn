@@ -7,8 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Версии алгоритмов пишутся в каждый scan_run (ТЗ §66),
 # чтобы после правок было понятно, почему изменился рейтинг.
-SCANNER_VERSION = "0.1.0"
-SCORING_VERSION = 1
+SCANNER_VERSION = "0.2.0"
+SCORING_VERSION = 2
 
 
 class Settings(BaseSettings):
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     scanner_concurrency: int = 3
     scanner_max_pages: int = 12
+    mobile_max_pages: int = 3
 
     # все таймауты в миллисекундах (ТЗ §50)
     page_timeout: int = 20_000

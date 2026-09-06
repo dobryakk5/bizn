@@ -3,51 +3,24 @@
 {% block content %}
 <p><a href="/">&larr; Leads</a></p>
 <h1>{{ company.company_name }}</h1>
-<p class="domain"><a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a></p>
+<p class="domain"><a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a>{% if company.cohort %} · cohort {{ company.cohort }}{% endif %}</p>
 
-<section class="scores">
-  <div><span>Company Value</span><b>{{ '%.0f'|format(company.company_value_score) if company.company_value_score is not none else '—' }}</b></div>
-  <div><span>Digital</span><b>{{ '%.0f'|format(company.digital_score) if company.digital_score is not none else '—' }}</b></div>
-  <div><span>Problem</span><b>{{ '%.0f'|format(company.problem_score) if company.problem_score is not none else '—' }}</b></div>
-  <div class="total"><span>Lead Score</span><b>{{ '%.0f'|format(company.lead_score) if company.lead_score is not none else '—' }}</b></div>
-</section>
+<section class="scores"><div><span>Company Value</span><b>{{ '%.0f'|format(company.company_value_score) if company.company_value_score is not none else '—' }}</b></div><div><span>Digital</span><b>{{ '%.0f'|format(company.digital_score) if company.digital_score is not none else '—' }}</b></div><div><span>Problem</span><b>{{ '%.0f'|format(company.problem_score) if company.problem_score is not none else '—' }}</b></div><div class="total"><span>Lead Score</span><b>{{ '%.0f'|format(company.lead_score) if company.lead_score is not none else '—' }}</b></div></section>
+{% if why_interesting %}<section><h2>Почему компания интересна</h2><ul class="why">{% for item in why_interesting %}<li>{{ item }}</li>{% endfor %}</ul></section>{% endif %}
+
+<section class="review-card"><h2>Работа с лидом</h2><form id="company-review"><label>Статус<select name="lead_status">{% for item in lead_statuses %}<option value="{{ item.value }}" {% if company.lead_status == item %}selected{% endif %}>{{ item.value }}</option>{% endfor %}</select></label><label>Внутренние заметки<textarea name="internal_notes" rows="3">{{ company.internal_notes or '' }}</textarea></label><button>Сохранить</button><span class="form-message" id="company-review-message"></span></form></section>
 
 {% if run %}
-<p class="meta">Скан #{{ run.id }} — {{ run.status.value }},
-  страниц {{ run.pages_scanned }}/{{ run.pages_discovered }},
-  scanner {{ run.scanner_version }}{% if run.error_message %}, ошибка: {{ run.error_message }}{% endif %}</p>
-
+<p class="meta">Скан #{{ run.id }} — {{ run.status.value }}, страниц {{ run.pages_scanned }}/{{ run.pages_discovered }}, scanner {{ run.scanner_version }} / scoring {{ run.scoring_version }}{% if run.error_message %}, ошибка: {{ run.error_message }}{% endif %}</p>
 <h2>Проблемы</h2>
-{% if issues %}
-<ul class="issues">
-  {% for i in issues %}
-  <li class="sev-{{ i.severity.value|lower }}">
-    <b>{{ i.severity.value }}</b> {{ i.title }}
-    <span class="conf">confidence {{ '%.2f'|format(i.confidence) }}</span>
-    {% if i.description %}<p>{{ i.description }}</p>{% endif %}
-  </li>
-  {% endfor %}
-</ul>
-{% else %}<p class="empty">Проблем не зафиксировано.</p>{% endif %}
+{% if issues %}<ul class="issues">{% for i in issues %}{% set review = reviews_by_issue.get(i.id) %}<li class="sev-{{ i.severity.value|lower }}"><b>{{ i.severity.value }}</b> {{ i.title }} <span class="conf">confidence {{ '%.2f'|format(i.confidence) }} · {{ '%.1f'|format(i.score_points) }} pts</span>{% if i.description %}<p>{{ i.description }}</p>{% endif %}{% if i.evidence %}<details><summary>Evidence</summary><pre>{{ i.evidence|tojson(indent=2) }}</pre></details>{% endif %}<form class="issue-review" data-issue-id="{{ i.id }}"><input name="comment" placeholder="Комментарий" value="{{ review.comment if review else '' }}"><button name="verdict" value="TRUE" type="submit">Good finding</button><button name="verdict" value="FALSE_POSITIVE" type="submit">False positive</button><button name="verdict" value="UNCERTAIN" type="submit">Uncertain</button><span class="form-message">{{ review.verdict.value if review else '' }}</span></form></li>{% endfor %}</ul>{% else %}<p class="empty">Проблем не зафиксировано.</p>{% endif %}
 
-<h2>Страницы</h2>
-<table class="leads">
-  <thead><tr><th>Тип</th><th>URL</th><th class="num">HTTP</th><th class="num">Формы</th><th class="num">JS-ошибки</th><th class="num">Сеть</th><th>Screenshot</th></tr></thead>
-  <tbody>
-  {% for p in pages %}
-    <tr>
-      <td>{{ p.page_type.value }}</td>
-      <td><a href="{{ p.final_url or p.url }}" rel="noopener noreferrer" target="_blank">{{ p.url }}</a>{% if p.error_message %}<br><span class="domain">{{ p.error_message }}</span>{% endif %}</td>
-      <td class="num">{{ p.http_status or '—' }}</td>
-      <td class="num">{{ p.forms_count }}</td>
-      <td class="num">{{ p.console_error_count }}</td>
-      <td class="num">{{ p.failed_request_count }}</td>
-      <td>{% if p.screenshot_path %}<a href="/screenshots/{{ p.screenshot_path }}" target="_blank">Открыть</a>{% else %}—{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">Компания ещё не сканировалась.</p>
-{% endif %}
+<h2>Страницы</h2><table class="leads"><thead><tr><th>Тип</th><th>URL</th><th class="num">HTTP</th><th class="num">Формы</th><th class="num">JS</th><th class="num">Сеть</th><th>Screenshot</th></tr></thead><tbody>{% for p in pages %}<tr><td>{{ p.page_type.value }}</td><td><a href="{{ p.final_url or p.url }}" rel="noopener noreferrer" target="_blank">{{ p.url }}</a>{% if p.error_message %}<br><span class="domain">{{ p.error_message }}</span>{% endif %}</td><td class="num">{{ p.http_status or '—' }}</td><td class="num">{{ p.forms_count }}</td><td class="num">{{ p.console_error_count }}</td><td class="num">{{ p.failed_request_count }}</td><td>{% if p.screenshot_path %}<a href="/screenshots/{{ p.screenshot_path }}" target="_blank">Открыть</a>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
+
+<h2>Diagnostics</h2><div class="diagnostics"><details><summary>Forms ({{ forms|length }})</summary><table class="leads"><thead><tr><th>Тип</th><th>Страница</th><th>Action</th><th>Tracking</th></tr></thead><tbody>{% for f in forms %}<tr><td>{{ f.form_type.value }}</td><td>{{ f.page_url }}</td><td>{{ f.action or '—' }}</td><td>{{ f.analytics_tracking_status.value if f.analytics_tracking_status else '—' }}</td></tr>{% endfor %}</tbody></table></details><details><summary>Console ({{ console|length }})</summary><table class="leads"><thead><tr><th>Severity</th><th>Сообщение</th><th>Страница</th></tr></thead><tbody>{% for item in console %}<tr><td>{{ item.severity.value }}</td><td>{{ item.message }}</td><td>{{ item.page_url }}</td></tr>{% endfor %}</tbody></table></details><details><summary>Network ({{ network|length }})</summary><table class="leads"><thead><tr><th>Статус</th><th>Метод</th><th>URL</th><th>Ошибка</th></tr></thead><tbody>{% for item in network %}<tr><td>{{ item.status or '—' }}</td><td>{{ item.method }}</td><td>{{ item.url }}</td><td>{{ item.failure_reason or '—' }}</td></tr>{% endfor %}</tbody></table></details><details><summary>Analytics</summary><pre>{{ run.analytics|tojson(indent=2) if run.analytics else 'Нет данных' }}</pre></details><details><summary>Attribution</summary><pre>{{ {'risk': run.attribution_risk.value if run.attribution_risk else None, 'detail': run.attribution_detail}|tojson(indent=2) }}</pre></details><details><summary>Mobile</summary><pre>{{ run.mobile_issues|tojson(indent=2) if run.mobile_issues else 'Мобильных проблем не обнаружено' }}</pre></details></div>
+{% else %}<p class="empty">Компания ещё не сканировалась.</p>{% endif %}
+<script>
+document.querySelector('#company-review')?.addEventListener('submit', async (event) => { event.preventDefault(); const form = event.currentTarget; const response = await fetch('/api/companies/{{ company.id }}', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(form)))}); document.querySelector('#company-review-message').textContent = response.ok ? 'Сохранено' : 'Не удалось сохранить'; });
+document.querySelectorAll('.issue-review').forEach((form) => form.addEventListener('submit', async (event) => { event.preventDefault(); const verdict = event.submitter.value; const response = await fetch('/api/issues/' + form.dataset.issueId + '/review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verdict, comment: new FormData(form).get('comment') || null})}); form.querySelector('.form-message').textContent = response.ok ? verdict : 'Ошибка'; }));
+</script>
 {% endblock %}

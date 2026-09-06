@@ -19,7 +19,7 @@ from app.models import (
     ScanRun,
     ScanStatus,
 )
-from app.models.base import AttributionRisk, CatalogSize, FormType
+from app.models.base import AttributionRisk, CatalogSize, FormType, Severity
 from app.scanner import forms
 from app.scanner.types import PageResult, ScanResult
 
@@ -180,10 +180,19 @@ async def _update_company(session: AsyncSession, run: ScanRun, result: ScanResul
     }
     # скоры перезаписываем только успешным сканом, чтобы неудача не обнуляла рейтинг
     if result.status in (ScanStatus.COMPLETED, ScanStatus.PARTIAL):
+        has_forms = any(page.forms for page in result.pages)
+        systems = set((result.analytics or {}).get("systems") or [])
+        severities = {issue.severity for issue in result.issues}
         values |= {
             "digital_score": result.digital_score,
             "problem_score": result.problem_score,
             "lead_score": result.lead_score,
+            "cms_name": result.cms_name,
+            "has_metrika": "Yandex.Metrika" in systems,
+            "has_forms": has_forms,
+            "has_catalog": bool(result.catalog_detected),
+            "has_high_issue": Severity.HIGH in severities or Severity.CRITICAL in severities,
+            "has_critical_issue": Severity.CRITICAL in severities,
         }
     await session.execute(
         update(Company).where(Company.id == run.company_id).values(**values)

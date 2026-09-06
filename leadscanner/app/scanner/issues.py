@@ -28,6 +28,7 @@ def collect(result: ScanResult) -> list[Issue]:
         issues.extend(_conversion_tracking_issues(page))
     issues.extend(_site_issues(result))
     issues.extend(_attribution_issues(result))
+    issues.extend(_mobile_issues(result))
     return dedupe(issues)
 
 
@@ -103,6 +104,29 @@ def _attribution_issues(result: ScanResult) -> list[Issue]:
             )
         ]
     return []
+
+
+def _mobile_issues(result: ScanResult) -> list[Issue]:
+    """В Problem Score идут лишь мобильные дефекты важного CTA/поля."""
+    critical = [item for item in (result.mobile_issues or []) if item.get("critical")]
+    if not critical:
+        return []
+    first = critical[0]
+    label = first.get("element") or "конверсионный элемент"
+    return [
+        Issue(
+            issue_type="MOBILE_CRITICAL",
+            severity=Severity.HIGH,
+            title="Важный элемент обрезан или перекрыт на мобильном",
+            description=(
+                f"На мобильном viewport элемент «{label}» недоступен целиком. "
+                "Это наблюдение DOM; стоит проверить экран вручную."
+            ),
+            evidence={"findings": critical[:10], "source": "mobile_audit"},
+            confidence=0.85,
+            page_url=first.get("url"),
+        )
+    ]
 
 
 def dedupe(issues: list[Issue]) -> list[Issue]:

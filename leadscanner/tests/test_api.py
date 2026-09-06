@@ -5,7 +5,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.db import get_session
 from app.main import app
-from app.models import Company
+from app.models import Company, ScanConsoleLog, ScanForm, ScanNetworkLog, ScanRun
+from app.models.base import FormType, ScanStatus, Severity
 
 HEADER = "company_name,inn,url,industry,company_value_score\n"
 
@@ -57,9 +58,13 @@ async def test_filters(client, session) -> None:
     session.add_all(
         [
             Company(company_name="A", url="https://a.ru", domain="a.ru",
-                    industry="pumps", lead_score=90, problem_score=80),
+                    industry="pumps", lead_score=90, problem_score=80, cohort="pilot-2026-09",
+                    cms_name="Bitrix", has_metrika=True, has_forms=True, has_catalog=True,
+                    has_high_issue=True, has_critical_issue=False),
             Company(company_name="B", url="https://b.ru", domain="b.ru",
-                    industry="hvac", lead_score=50, problem_score=20),
+                    industry="hvac", lead_score=50, problem_score=20, cms_name="WordPress",
+                    has_metrika=False, has_forms=False, has_catalog=False,
+                    has_high_issue=False, has_critical_issue=False),
         ]
     )
     await session.commit()
@@ -67,6 +72,10 @@ async def test_filters(client, session) -> None:
     assert len((await client.get("/api/companies?industry=pumps")).json()) == 1
     assert len((await client.get("/api/companies?min_lead_score=60")).json()) == 1
     assert len((await client.get("/api/companies?min_problem_score=90")).json()) == 0
+    assert len((await client.get("/api/companies?cohort=pilot-2026-09")).json()) == 1
+    assert len((await client.get("/api/companies?cms_name=Bitrix&has_metrika=true")).json()) == 1
+    assert len((await client.get("/api/companies?has_forms=false&has_catalog=false")).json()) == 1
+    assert len((await client.get("/api/companies?has_high_issue=true")).json()) == 1
 
 
 async def test_scan_enqueues_without_scanning(client, session) -> None:
@@ -100,6 +109,19 @@ async def test_batch_scan_requires_target(client) -> None:
     assert (await client.post("/api/scans/batch", json={})).status_code == 400
 
 
+async def test_batch_scan_cohort_isolated(client, session) -> None:
+    session.add_all(
+        [
+            Company(company_name="Pilot", url="https://pilot.ru", domain="pilot.ru", cohort="pilot-2026-09"),
+            Company(company_name="Other", url="https://other.ru", domain="other.ru", cohort="other"),
+        ]
+    )
+    await session.commit()
+    response = await client.post("/api/scans/batch", json={"cohort": "pilot-2026-09"})
+    assert response.status_code == 202
+    assert response.json()["queued"] == 1
+
+
 async def test_patch_lead_status_and_notes(client, session) -> None:
     """AC-13: пометить компанию GOOD_LEAD и оставить заметку (ТЗ §43-44)."""
     company = Company(company_name="A", url="https://a.ru", domain="a.ru")
@@ -126,3 +148,47 @@ async def test_leads_page_renders(client) -> None:
     response = await client.get("/")
     assert response.status_code == 200
     assert "Leads" in response.text
+
+
+async def test_diagnostics_endpoints(client, session) -> None:
+    company = Company(company_name="A", url="https://a.ru", domain="a.ru")
+    session.add(company)
+    await session.flush()
+    run = ScanRun(company_id=company.id, status=ScanStatus.COMPLETED, scanner_version="0.2.0")
+    session.add(run)
+    await session.flush()
+    page_id = 1
+    # Для diagnostics важен контракт полей, а не сам browser-проход.
+    session.add(ScanConsoleLog(scan_run_id=run.id, page_url="https://a.ru", message="boom", log_type="error", severity=Severity.HIGH))
+    session.add(ScanNetworkLog(scan_run_id=run.id, page_url="https://a.ru", url="https://a.ru/api", method="GET", status=500, severity=Severity.HIGH))
+    from app.models import ScanPage
+    from app.models.base import PageType
+    page = ScanPage(scan_run_id=run.id, url="https://a.ru", page_type=PageType.HOME)
+    session.add(page)
+    await session.flush()
+    session.add(ScanForm(scan_run_id=run.id, page_id=page.id, page_url="https://a.ru", form_type=FormType.REQUEST_QUOTE))
+    await session.commit()
+
+    assert len((await client.get(f"/api/scans/{run.id}/console")).json()) == 1
+    assert len((await client.get(f"/api/scans/{run.id}/network")).json()) == 1
+    assert len((await client.get(f"/api/scans/{run.id}/forms")).json()) == 1
+    assert (await client.get("/api/scans/999/console")).status_code == 404
+
+
+async def test_company_card_renders_diagnostics_and_review_controls(client, session) -> None:
+    company = Company(company_name="Card", url="https://card.ru", domain="card.ru", has_forms=True)
+    session.add(company)
+    await session.flush()
+    run = ScanRun(
+        company_id=company.id,
+        status=ScanStatus.COMPLETED,
+        scanner_version="0.2.0",
+        analytics={"systems": ["Yandex.Metrika"]},
+        mobile_issues=[],
+    )
+    session.add(run)
+    await session.commit()
+    response = await client.get(f"/companies/{company.id}")
+    assert response.status_code == 200
+    assert "Diagnostics" in response.text
+    assert "Good finding" in response.text or "Проблем не зафиксировано" in response.text

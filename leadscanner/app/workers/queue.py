@@ -40,6 +40,13 @@ async def enqueue_pending(session: AsyncSession) -> list[ScanRun]:
     return await enqueue(session, company_ids)
 
 
+async def enqueue_pending_cohort(session: AsyncSession, cohort: str) -> list[ScanRun]:
+    """Все ещё не сканированные компании одного cohort."""
+    stmt = select(Company.id).where(Company.scan_status.is_(None), Company.cohort == cohort)
+    company_ids = list((await session.execute(stmt)).scalars())
+    return await enqueue(session, company_ids)
+
+
 async def claim_next(session: AsyncSession) -> ScanRun | None:
     """Забирает следующую задачу.
 

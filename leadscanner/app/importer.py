@@ -1,6 +1,6 @@
 """Импорт компаний из CSV (ТЗ §45).
 
-Ожидаемые колонки: company_name, inn, url, industry, company_value_score.
+Ожидаемые колонки: company_name, inn, url, industry, company_value_score, cohort.
 Порядок колонок значения не имеет, лишние игнорируются.
 """
 import csv
@@ -90,6 +90,7 @@ async def import_csv(session: AsyncSession, content: bytes) -> ImportReport:
                 domain=domain,
                 industry=row.get("industry") or None,
                 company_value_score=score,
+                cohort=row.get("cohort") or None,
             )
         )
         seen_domains.add(domain)
