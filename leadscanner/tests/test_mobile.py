@@ -1,6 +1,8 @@
 from app.scanner.mobile import _choose_pages, _to_findings
 from app.scanner.types import PageResult
 from app.models.base import PageType
+from app.scanner.mobile import inspect
+from app.scanner.urls import extract_domain
 
 
 def test_mobile_overflow_is_diagnostic_only() -> None:
@@ -24,3 +26,11 @@ def test_mobile_prioritizes_home_and_conversion_pages() -> None:
     ]
     chosen = _choose_pages(pages)
     assert [item.page_type for item in chosen][:2] == [PageType.HOME, PageType.PRODUCT]
+
+
+async def test_mobile_browser_pass_detects_clipped_cta(browser_pool, fixture_site) -> None:
+    url = f"{fixture_site.base_url}/mobile/"
+    async with browser_pool.context(extract_domain(url), mobile=True) as (context, _):
+        findings = await inspect(context, [PageResult(url=url, page_type=PageType.HOME)])
+    assert any(item["kind"] == "horizontal_overflow" for item in findings)
+    assert any(item.get("critical") for item in findings)

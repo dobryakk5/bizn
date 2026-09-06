@@ -1,12 +1,22 @@
 -- Запуск на hetz:
--- psql -p 5433 -d leadscanner -v cohort=pilot-2026-09 -f pilot/prepare_pilot_candidates.sql > pilot_candidates.csv
--- В верхней части файла будет несколько сообщений psql; для чистого CSV
--- используйте: psql -qAt ... -F ',' и экспортируйте через \copy.
+-- psql -p 5433 -d leadscanner -v cohort=pilot-2026-09 \
+--   -v output=/var/py/bizn/pilot/pilot_candidates.csv \
+--   -f /var/py/bizn/pilot/prepare_pilot_candidates.sql
 --
 -- Выгрузка намеренно не ищет сайты: это отдельная проверяемая ручная работа.
 -- После поиска заполните url и verification_evidence, затем прогоните
 -- check_websites.py на самом hetz и импортируйте ровно 100 подтверждённых строк.
 
+\if :{?cohort}
+\else
+\set cohort pilot-2026-09
+\endif
+\if :{?output}
+\else
+\set output /var/py/bizn/pilot/pilot_candidates.csv
+\endif
+
+COPY (
 WITH latest_finance AS (
     SELECT max(year) AS year FROM fns_finance
 ), pool AS (
@@ -37,10 +47,10 @@ WITH latest_finance AS (
         percent_rank() OVER (ORDER BY employees) AS employee_percentile
     FROM pool
 ), ranked AS (
-    SELECT *, round(100 * (
+    SELECT *, round((100 * (
         profit_percentile * 0.40 + revenue_percentile * 0.30 +
         margin_percentile * 0.20 + employee_percentile * 0.10
-    ), 2) AS company_value_score
+    ))::numeric, 2) AS company_value_score
     FROM percentiles
 )
 SELECT
@@ -55,13 +65,14 @@ SELECT
     profit_mln,
     margin_pct,
     employees,
-    round(profit_percentile * 100, 2) AS profit_percentile,
-    round(revenue_percentile * 100, 2) AS revenue_percentile,
-    round(margin_percentile * 100, 2) AS margin_percentile,
-    round(employee_percentile * 100, 2) AS employee_percentile,
+    round((profit_percentile * 100)::numeric, 2) AS profit_percentile,
+    round((revenue_percentile * 100)::numeric, 2) AS revenue_percentile,
+    round((margin_percentile * 100)::numeric, 2) AS margin_percentile,
+    round((employee_percentile * 100)::numeric, 2) AS employee_percentile,
     company_value_score,
     ''::text AS url,
     ''::text AS verification_evidence
 FROM ranked
 ORDER BY company_value_score DESC, profit_mln DESC, inn
-LIMIT 200;
+LIMIT 200
+) TO :'output' WITH (FORMAT csv, HEADER true);
