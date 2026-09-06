@@ -1,0 +1,48 @@
+"""Защита воркера от зависшей навигации Playwright."""
+import asyncio
+
+import pytest
+
+from app.scanner.browser import navigate
+
+
+class HangingPage:
+    url = "https://example.test/"
+
+    async def goto(self, *args, **kwargs):
+        await asyncio.sleep(10)
+
+    async def evaluate(self, script):
+        return {}
+
+
+@pytest.mark.asyncio
+async def test_navigate_has_outer_timeout(monkeypatch) -> None:
+    """Даже если Playwright игнорирует собственный timeout, слот освобождается."""
+    from app.scanner import browser
+
+    monkeypatch.setattr(browser.settings, "page_timeout", 10)
+    result = await navigate(HangingPage(), "https://example.test/")
+
+    assert result.response is None
+    assert result.error == "Page.goto: outer timeout 10ms exceeded."
+
+
+class CancellationIgnoringPage(HangingPage):
+    async def goto(self, *args, **kwargs):
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            # Модель зависшего вызова: отмена принята, но протокол продолжает
+            # ждать сеть ещё долго.
+            await asyncio.sleep(10)
+
+
+@pytest.mark.asyncio
+async def test_navigate_does_not_wait_for_ignored_cancellation(monkeypatch) -> None:
+    from app.scanner import browser
+
+    monkeypatch.setattr(browser.settings, "page_timeout", 10)
+    result = await navigate(CancellationIgnoringPage(), "https://example.test/")
+
+    assert result.error == "Page.goto: outer timeout 10ms exceeded."

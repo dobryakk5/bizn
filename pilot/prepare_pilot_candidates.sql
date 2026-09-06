@@ -39,6 +39,7 @@ WITH latest_finance AS (
       AND e.employees BETWEEN 10 AND 250
       AND NOT e.is_new
       AND e.date_incl <= current_date - interval '2 years'
+      AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.inn = e.inn)
 ), percentiles AS (
     SELECT *,
         percent_rank() OVER (ORDER BY profit_mln) AS profit_percentile,

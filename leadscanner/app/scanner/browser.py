@@ -1,4 +1,5 @@
 """Управление Chromium: пул, контексты, таймауты и запрет на отправку данных."""
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
@@ -157,15 +158,34 @@ async def navigate(page: Any, url: str, timeout: int | None = None) -> Navigatio
     start = await _now_ms(page)
     response: Response | None = None
     error: str | None = None
+    timeout_ms = timeout or settings.page_timeout
     try:
-        response = await page.goto(
-            url, wait_until="domcontentloaded", timeout=timeout or settings.page_timeout
+        # В норме Playwright сам прерывает page.goto по своему timeout. На
+        # отдельных медленных/сломанных сайтах это ожидание может не
+        # завершиться (например, после оборванного соединения). Внешний
+        # asyncio-таймер не даёт такой вкладке навсегда занять слот воркера.
+        navigation = asyncio.create_task(
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
         )
+        done, _ = await asyncio.wait({navigation}, timeout=timeout_ms / 1000 + 2)
+        if navigation not in done:
+            # wait_for ждёт, пока отменяемая coroutine реально завершится.
+            # Playwright иногда проглатывает отмену в сетевом слое, и тогда
+            # этот wait_for сам зависает. Возвращаем управление сразу, а
+            # результат отменённой задачи тихо забираем позднее.
+            navigation.cancel()
+            navigation.add_done_callback(_consume_task_result)
+            error = f"Page.goto: outer timeout {timeout_ms}ms exceeded."
+        else:
+            response = navigation.result()
     except PlaywrightError as exc:
         error = _short_error(exc)
 
     duration = max((await _now_ms(page)) - start, 0)
-    timings = await _navigation_timings(page)
+    try:
+        timings = await asyncio.wait_for(_navigation_timings(page), timeout=2)
+    except TimeoutError:
+        timings = {"domContentLoaded": None, "load": None}
     return NavigationResult(
         response=response,
         final_url=page.url,
@@ -201,6 +221,16 @@ async def _navigation_timings(page: Any) -> dict[str, int | None]:
 def _short_error(exc: BaseException) -> str:
     first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
     return first_line[:500]
+
+
+def _consume_task_result(task: asyncio.Task[Any]) -> None:
+    """Не даёт отменённой Playwright-задаче выдать warning после тайм-аута."""
+    if task.cancelled():
+        return
+    try:
+        task.exception()
+    except (asyncio.CancelledError, Exception):
+        return
 
 
 def is_cert_error(message: str | None) -> bool:
