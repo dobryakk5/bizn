@@ -23,6 +23,7 @@ import pytest_asyncio  # noqa: E402
 from tests.fixture_server import FixtureServer  # noqa: E402
 
 TABLES = (
+    "company_candidates",
     "lead_reviews",
     "scan_network_logs",
     "scan_console_logs",

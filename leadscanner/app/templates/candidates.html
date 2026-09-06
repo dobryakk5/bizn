@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Все компании{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Исходный пул компаний</h1><p class="meta">Всего {{ total }}. Для первого скоринга укажите подтверждённый официальный сайт.</p></div><a href="/">← К скорингу</a></div>
+<form class="candidate-search" method="get"><input name="q" value="{{ q }}" placeholder="Название или ИНН"><button>Найти</button>{% if q %}<a href="/candidates">Сбросить</a>{% endif %}</form>
+<div id="candidate-message" class="form-message"></div>
+<div class="table-wrap"><table class="leads candidate-table">
+  <thead><tr><th>Компания</th><th>Регион / деятельность</th><th class="num">Выручка, млн</th><th class="num">Прибыль, млн</th><th class="num">Сотрудники</th><th class="num">Company Score</th><th>Сайт, email и скоринг</th></tr></thead>
+  <tbody>{% for row in rows %}{% set c = row.candidate %}{% set company = row.company %}<tr>
+    <td><b>{{ c.company_name }}</b><br><span class="domain">ИНН {{ c.inn }}{% if c.category %} · {{ c.category }}{% endif %}</span></td>
+    <td>{{ c.region or '—' }}<br><span class="domain">{{ c.activity or c.industry or '—' }}</span></td>
+    <td class="num">{{ '%.0f'|format(c.revenue_mln) if c.revenue_mln is not none else '—' }}</td>
+    <td class="num">{{ '%.0f'|format(c.profit_mln) if c.profit_mln is not none else '—' }}</td>
+    <td class="num">{{ c.employees if c.employees is not none else '—' }}</td>
+    <td class="num strong">{{ '%.0f'|format(c.company_value_score) if c.company_value_score is not none else '—' }}</td>
+    <td>{% if company %}<a href="{{ company.url }}" target="_blank" rel="noopener noreferrer">{{ company.domain }}</a>{% if company.email_addresses %}<div class="emails">{% for email in company.email_addresses %}<a href="mailto:{{ email }}">{{ email }}</a>{% endfor %}</div>{% endif %}<a class="button-link secondary" href="/companies/{{ company.id }}">Отчёт и скоринг</a>{% else %}<form class="activate-candidate" data-candidate-id="{{ c.id }}"><input name="url" type="url" required placeholder="https://official-site.ru"><button type="submit">Добавить и запустить</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<div class="pagination">{% if page > 1 %}<a href="?page={{ page - 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">← Назад</a>{% endif %}<span>Страница {{ page }} из {{ max_page }}</span>{% if page < max_page %}<a href="?page={{ page + 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">Дальше →</a>{% endif %}</div>
+<script>
+const message = document.querySelector('#candidate-message');
+document.querySelectorAll('.activate-candidate').forEach((form) => form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  message.textContent = 'Добавляю компанию и запускаю скоринг…';
+  const response = await fetch(`/api/candidates/${form.dataset.candidateId}/activate`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url: new FormData(form).get('url')})});
+  const data = await response.json();
+  if (response.ok) { message.textContent = 'Компания добавлена в очередь'; setTimeout(() => location.reload(), 900); }
+  else { message.textContent = data.detail || 'Ошибка'; button.disabled = false; }
+}));
+</script>
+{% endblock %}

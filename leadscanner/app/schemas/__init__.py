@@ -181,6 +181,10 @@ class BatchScanResponse(BaseModel):
     scan_run_ids: list[int]
 
 
+class CandidateActivate(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+
+
 class ReviewIn(BaseModel):
     """Good finding / False positive по конкретной находке (ТЗ §57)."""
 

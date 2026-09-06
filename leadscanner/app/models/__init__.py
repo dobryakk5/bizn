@@ -11,6 +11,7 @@ from app.models.base import (
     TrackingStatus,
 )
 from app.models.company import Company
+from app.models.candidate import CompanyCandidate
 from app.models.review import LeadReview
 from app.models.scan import (
     ScanConsoleLog,
@@ -26,6 +27,7 @@ __all__ = [
     "Base",
     "CatalogSize",
     "Company",
+    "CompanyCandidate",
     "FormType",
     "LeadReview",
     "LeadStatus",

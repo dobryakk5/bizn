@@ -2,10 +2,11 @@
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 from app.db import get_session
 from app.main import app
-from app.models import Company, ScanConsoleLog, ScanForm, ScanNetworkLog, ScanRun
+from app.models import Company, CompanyCandidate, ScanConsoleLog, ScanForm, ScanNetworkLog, ScanRun
 from app.models.base import FormType, ScanStatus, Severity
 
 HEADER = "company_name,inn,url,industry,company_value_score\n"
@@ -170,6 +171,41 @@ async def test_leads_page_has_contacts_scores_and_scan_controls(client, session)
     assert "data-company-id" in response.text
 
 
+async def test_empty_filter_values_are_ignored(client) -> None:
+    response = await client.get(
+        "/?lead_status=&scan_status=&min_lead_score=&min_problem_score=&min_digital_score="
+        "&has_metrika=&has_forms=&has_catalog=&has_high_issue=&has_critical_issue="
+    )
+    assert response.status_code == 200
+
+
+async def test_candidate_pool_and_activation(client, session) -> None:
+    candidate = CompanyCandidate(
+        inn="7700123456",
+        company_name="ООО Кандидат",
+        industry="28.1",
+        activity="Производство оборудования",
+        region="Москва",
+        company_value_score=92,
+    )
+    session.add(candidate)
+    await session.commit()
+
+    page = await client.get("/candidates?q=Кандидат")
+    assert page.status_code == 200
+    assert "ООО Кандидат" in page.text
+    assert "Добавить и запустить" in page.text
+
+    response = await client.post(
+        f"/api/candidates/{candidate.id}/activate",
+        json={"url": "https://candidate.ru"},
+    )
+    assert response.status_code == 202
+    company = (await session.execute(select(Company).where(Company.inn == candidate.inn))).scalar_one()
+    assert company.domain == "candidate.ru"
+    assert float(company.company_value_score) == 92
+
+
 async def test_diagnostics_endpoints(client, session) -> None:
     company = Company(company_name="A", url="https://a.ru", domain="a.ru")
     session.add(company)
@@ -211,4 +247,5 @@ async def test_company_card_renders_diagnostics_and_review_controls(client, sess
     response = await client.get(f"/companies/{company.id}")
     assert response.status_code == 200
     assert "Diagnostics" in response.text
+    assert "Результаты тестов" in response.text
     assert "Good finding" in response.text or "Проблем не зафиксировано" in response.text

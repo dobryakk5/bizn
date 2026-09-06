@@ -14,6 +14,8 @@
 
 {% if run %}
 <p class="meta">Скан #{{ run.id }} — {{ run.status.value }}, страниц {{ run.pages_scanned }}/{{ run.pages_discovered }}, scanner {{ run.scanner_version }} / scoring {{ run.scoring_version }}{% if run.error_message %}, ошибка: {{ run.error_message }}{% endif %}</p>
+<h2>Результаты тестов</h2>
+<div class="table-wrap"><table class="test-report"><thead><tr><th>Тест</th><th>Результат</th><th>Что найдено</th></tr></thead><tbody>{% for check in report_checks %}<tr><td>{{ check.name }}</td><td><span class="check-result check-{{ check.status|lower }}">{{ check.status }}</span></td><td>{{ check.detail }}</td></tr>{% endfor %}</tbody></table></div>
 <h2>Проблемы</h2>
 {% if issues %}<ul class="issues">{% for i in issues %}{% set review = reviews_by_issue.get(i.id) %}<li class="sev-{{ i.severity.value|lower }}"><b>{{ i.severity.value }}</b> {{ i.title }} <span class="conf">confidence {{ '%.2f'|format(i.confidence) }} · {{ '%.1f'|format(i.score_points) }} pts</span>{% if i.description %}<p>{{ i.description }}</p>{% endif %}{% if i.evidence %}<details><summary>Evidence</summary><pre>{{ i.evidence|tojson(indent=2) }}</pre></details>{% endif %}<form class="issue-review" data-issue-id="{{ i.id }}"><input name="comment" placeholder="Комментарий" value="{{ review.comment if review else '' }}"><button name="verdict" value="TRUE" type="submit">Good finding</button><button name="verdict" value="FALSE_POSITIVE" type="submit">False positive</button><button name="verdict" value="UNCERTAIN" type="submit">Uncertain</button><span class="form-message">{{ review.verdict.value if review else '' }}</span></form></li>{% endfor %}</ul>{% else %}<p class="empty">Проблем не зафиксировано.</p>{% endif %}
 
