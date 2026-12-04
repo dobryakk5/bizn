@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import ipaddress
+from urllib.parse import urlsplit
 import time
 from collections import defaultdict, deque
 from pathlib import Path
@@ -46,12 +48,42 @@ def limited(ip):
     return False
 
 
+def normalize_requested_site(value):
+    """Only store a public-looking website origin; no DNS lookup or fetch."""
+    message = "Укажите адрес публичного сайта компании, например example.ru."
+    if not value or any(c.isspace() for c in value) or "\\" in value:
+        raise ValueError(message)
+    try:
+        parsed = urlsplit(value if "://" in value else "https://" + value)
+        if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.port is not None:
+            raise ValueError(message)
+        host = (parsed.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+        labels = host.split(".")
+        if len(host) > 253 or len(labels) < 2 or not all(
+            re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+            for label in labels
+        ) or not re.fullmatch(r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})", labels[-1]):
+            raise ValueError(message)
+        if labels[-1] in {"localhost", "local", "internal", "lan", "home", "test", "invalid", "onion"}:
+            raise ValueError(message)
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(message)
+    except (ValueError, UnicodeError):
+        raise ValueError(message) from None
+    return parsed.scheme + "://" + host
+
+
 def validated(data):
     if not isinstance(data, dict) or data.get("website") or data.get("consent") != "yes":
         raise ValueError("Проверьте форму и согласие на обратную связь.")
     values = {}
     for key, limit, required in [
         ("company", 120, False), ("contact", 160, True),
+        ("site_url", 300, True),
         ("scenario", 180, False), ("systems", 200, False), ("note", 600, False),
     ]:
         value = data.get(key, "")
@@ -63,6 +95,7 @@ def validated(data):
         ):
             raise ValueError("Проверьте длину и содержание полей.")
         values[key] = value
+    values["site_url"] = normalize_requested_site(values["site_url"])
     contact = values["contact"]
     is_telegram = bool(re.fullmatch(r"@[A-Za-z0-9_]{5,32}", contact))
     is_phone = bool(re.fullmatch(r"\+?[0-9() .-]+", contact)) and 7 <= len(re.sub(r"[^0-9]", "", contact)) <= 15

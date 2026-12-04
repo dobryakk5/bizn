@@ -3,11 +3,12 @@ from app import validated
 
 
 class LeadValidationTests(unittest.TestCase):
-    def test_only_contact_and_consent(self):
+    def test_site_contact_and_consent(self):
         for contact in ("@example_user", "+7 (900) 123-45-67", "89001234567"):
             with self.subTest(contact=contact):
-                result = validated({"contact": contact, "consent": "yes"})
+                result = validated({"contact": contact, "consent": "yes", "site_url": "example.ru"})
                 self.assertEqual(result["contact"], contact)
+                self.assertEqual(result["site_url"], "https://example.ru")
                 self.assertEqual(result["company"], "")
                 self.assertEqual(result["scenario"], "")
                 self.assertEqual(result["systems"], "")
@@ -16,14 +17,27 @@ class LeadValidationTests(unittest.TestCase):
     def test_invalid_contact(self):
         for contact in ("", "abc", "123", "@bad", "name@example", "name@example.ru", "1234567890123456"):
             with self.subTest(contact=contact), self.assertRaises(ValueError):
-                validated({"contact": contact, "consent": "yes"})
+                validated({"contact": contact, "consent": "yes", "site_url": "example.ru"})
 
     def test_consent_required(self):
         with self.assertRaises(ValueError):
-            validated({"contact": "@example_user"})
+            validated({"contact": "@example_user", "site_url": "example.ru"})
+
+    def test_site_required_and_invalid(self):
+        for value in ("", "localhost", "http://127.0.0.1", "http://private.local", "ftp://example.ru", "https://user:pass@example.ru", "https://example.ru:8080"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validated({"contact": "@example_user", "consent": "yes", "site_url": value})
+        with self.assertRaises(ValueError):
+            validated({"contact": "@example_user", "consent": "yes"})
+
+    def test_normalize_site_origin(self):
+        data = {"contact": "@example_user", "consent": "yes", "site_url": "https://Example.ru/catalog?ref=123"}
+        self.assertEqual(validated(data)["site_url"], "https://example.ru")
+        data["site_url"] = "пример.рф"
+        self.assertEqual(validated(data)["site_url"], "https://xn--e1afmkfd.xn--p1ai")
 
     def test_optional_fields_preserved(self):
-        result = validated({"contact": "@example_user", "consent": "yes", "company": "Example", "scenario": "Контроль звонков", "systems": "1С"})
+        result = validated({"contact": "@example_user", "consent": "yes", "site_url": "example.ru", "company": "Example", "scenario": "Контроль звонков", "systems": "1С"})
         self.assertEqual(result["company"], "Example")
         self.assertEqual(result["scenario"], "Контроль звонков")
         self.assertEqual(result["systems"], "1С")

@@ -44,7 +44,8 @@ def notify(lead_id, values, config):
     text = "\n".join([
         f"FaktOps — новая заявка №{lead_id}",
         "Компания: " + (values["company"] or "Не указана"),
-        "Контакт: " + values["contact"],
+        "Сайт для бесплатного анализа: " + (values.get("site_url") or "Не указан"),
+        "Контакт для результатов: " + values["contact"],
         "Сценарий: " + (values["scenario"] or "Не указан"),
         "Системы: " + (values["systems"] or "Не указаны"),
         "Описание: " + (values["note"] or "Не указано"),
