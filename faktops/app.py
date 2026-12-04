@@ -11,9 +11,12 @@ from collections import defaultdict, deque
 from email.message import EmailMessage
 from pathlib import Path
 
+import psycopg
+from psycopg.types.json import Jsonb
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
@@ -23,7 +26,7 @@ RECIPIENT = "Pavel@FaktOps.ru"
 MAX_BYTES = 16000
 attempts = defaultdict(deque)
 global_attempts = deque()
-smtp_slots = asyncio.Semaphore(3)
+db_slots = asyncio.Semaphore(5)
 
 
 def error(status, message):
@@ -76,18 +79,28 @@ def validated(data):
     return values
 
 
+def db_connect():
+    return psycopg.connect(os.environ["LEADS_DATABASE_URL"], connect_timeout=3,
+                           options="-c statement_timeout=5000")
+
+
+def save_lead(values):
+    with db_connect() as db:
+        db.execute("INSERT INTO leads (payload) VALUES (%s)", (Jsonb(values),))
+
+
 def send_lead(values):
     host = os.environ.get("SMTP_HOST", "").strip()
     user = os.environ.get("SMTP_USER", "").strip()
     password = os.environ.get("SMTP_PASSWORD", "")
     sender = os.environ.get("SMTP_FROM", "").strip() or user
-    mode = os.environ.get("SMTP_SECURITY", "ssl").lower()
+    mode = os.environ.get("SMTP_SECURITY", "starttls").lower()
     if not host or not sender or mode not in {"ssl", "starttls"} or bool(user) != bool(password):
         raise RuntimeError("SMTP is not configured")
     port = int(os.environ.get("SMTP_PORT", "465" if mode == "ssl" else "587"))
     msg = EmailMessage()
     msg["From"] = sender
-    msg["To"] = RECIPIENT
+    msg["To"] = os.environ.get("SMTP_TO", "").strip() or RECIPIENT
     msg["Subject"] = "FaktOps — новая заявка на пилот"
     if re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", values["contact"]):
         msg["Reply-To"] = values["contact"]
@@ -142,13 +155,23 @@ async def lead(request: Request):
     except (ValueError, UnicodeError) as exc:
         return error(422, str(exc) if isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)) else "Проверьте поля формы.")
     try:
-        async with smtp_slots:
-            await asyncio.to_thread(send_lead, values)
+        async with db_slots:
+            await asyncio.to_thread(save_lead, values)
     except Exception as exc:
         # Do not log request content, credentials, or SMTP response details.
-        log.warning("Lead delivery failed: %s", type(exc).__name__)
-        return error(503, "Почтовый сервис временно недоступен.")
+        log.warning("Lead storage failed: %s", type(exc).__name__)
+        return error(503, "Форма временно недоступна.")
     return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/metrika.js")
+def metrika():
+    counter = os.environ.get("METRIKA_COUNTER_ID", "").strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", counter):
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    script = (ROOT / "metrika.js").read_text().replace("__COUNTER_ID__", counter)
+    return Response(script, media_type="application/javascript",
+                    headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")

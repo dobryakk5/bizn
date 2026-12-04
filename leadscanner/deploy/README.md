@@ -109,11 +109,9 @@ curl -s localhost:8010/health
 ```bash
 ssh hetz systemctl status leadscanner-api leadscanner-worker
 ssh hetz journalctl -u leadscanner-worker -f
-curl -s http://178.104.150.180:8010/health
+ssh hetz curl -fsS http://127.0.0.1:8010/health
 ```
 
-Для прямого доступа к рабочему интерфейсу установлен отдельный unit
-`leadscanner-api-hetz.service`: API слушает `0.0.0.0:8010`. Интерфейс доступен
-по адресу `http://178.104.150.180:8010/`. Это тестовая конфигурация без TLS и
-авторизации; перед хранением чувствительных данных нужен reverse proxy с HTTPS
-и входом по паролю.
+На `hetz` рабочий интерфейс доступен на `https://www.faktops.ru` с логином и
+паролем в Nginx. Override `faktops/deploy/leadscanner-loopback.conf` привязывает
+службу `leadscanner-api.service` к `127.0.0.1:8010`.

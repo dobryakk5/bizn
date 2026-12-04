@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for pending FaktOps lead notifications
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

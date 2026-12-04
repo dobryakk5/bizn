@@ -7,6 +7,7 @@ Type=exec
 User=faktops
 Group=www-data
 WorkingDirectory=/var/www/faktops
+EnvironmentFile=/etc/faktops/site.env
 EnvironmentFile=-/etc/faktops/smtp.env
 RuntimeDirectory=faktops
 RuntimeDirectoryMode=0750
