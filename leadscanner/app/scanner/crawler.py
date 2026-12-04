@@ -18,7 +18,8 @@ from playwright.async_api import BrowserContext, Error as PlaywrightError
 from app.config import settings
 from app.models.base import PageType
 from app.scanner import patterns
-from app.scanner.browser import navigate
+from app.scanner import site_audit
+from app.scanner.browser import close_browser_resource, navigate
 from app.scanner.urls import canonical_key, is_crawlable, normalize_url
 from app.scanner.types import PageResult
 
@@ -218,14 +219,18 @@ class Crawler:
         self.current_url: str = entry_url
         self.deadline = time.monotonic() + settings.domain_timeout / 1000
 
-    async def run(self, on_page: Any = None, on_page_created: Any = None) -> CrawlOutcome:
+    async def run(
+        self, on_page: Any = None, on_page_created: Any = None, *,
+        outcome: CrawlOutcome | None = None,
+    ) -> CrawlOutcome:
         """Хуки для диагностики.
 
         on_page_created(page) вызывается один раз — на неё вешаются слушатели
         console и network. on_page(page, PageResult) вызывается после загрузки
         каждой страницы, когда DOM доступен детекторам.
         """
-        outcome = CrawlOutcome()
+        if outcome is None:
+            outcome = CrawlOutcome()
         page = await self.context.new_page()
         if on_page_created is not None:
             await on_page_created(page)
@@ -263,6 +268,7 @@ class Crawler:
                     logger.info("skipped download link", extra={"url": candidate.url})
                     continue
                 outcome.pages.append(result)
+                outcome.discovered = len(self.seen)
                 if _looks_blocked(result):
                     outcome.blocked = True
                     break
@@ -276,7 +282,7 @@ class Crawler:
                 outcome.budget_exhausted = False  # бюджет страниц — это норма, а не сбой
             return outcome
         finally:
-            await page.close()
+            await close_browser_resource(page)
 
     async def _visit(
         self, page: Any, candidate: Candidate, on_page: Any, timeout: int | None = None
@@ -313,6 +319,8 @@ class Crawler:
 
         if on_page is not None:
             await on_page(page, result)
+        if result.ok and nav.response is not None:
+            await site_audit.capture(page, nav.response, result)
         return result
 
     async def _enqueue_from(self, page: Any, base_url: str, depth: int) -> None:

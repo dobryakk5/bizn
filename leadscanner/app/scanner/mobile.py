@@ -6,7 +6,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from app.config import settings
 from app.models.base import PageType
-from app.scanner.browser import navigate
+from app.scanner.browser import close_browser_resource, navigate
 from app.scanner.types import PageResult
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ async def inspect(context: Any, pages: list[PageResult]) -> list[dict[str, Any]]
                 continue
             findings.extend(_to_findings(page.url, snapshot))
     finally:
-        await page.close()
+        await close_browser_resource(page)
     return findings
 
 

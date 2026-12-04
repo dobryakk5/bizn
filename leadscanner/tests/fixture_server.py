@@ -56,8 +56,8 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 class FixtureServer:
     """Поднимает сайт-фикстуру на случайном порту."""
 
-    def __init__(self, root: Path = SITE_ROOT) -> None:
-        handler = functools.partial(FixtureHandler, directory=str(root))
+    def __init__(self, root: Path = SITE_ROOT, handler_class: type[FixtureHandler] = FixtureHandler) -> None:
+        handler = functools.partial(handler_class, directory=str(root))
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self._httpd.received_posts = []  # type: ignore[attr-defined]
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)

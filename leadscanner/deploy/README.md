@@ -42,8 +42,12 @@ install -d -o leadscanner -g leadscanner /var/lib/leadscanner
 ```bash
 cp deploy/leadscanner-*.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now leadscanner-api leadscanner-worker
+systemctl enable --now leadscanner-api leadscanner-worker leadscanner-outreach
 ```
+
+`leadscanner-outreach` — поиск сайтов, черновики писем, отправка и ответы.
+Без Chromium, ~100 MB RAM. Письма не уходят, пока в `.env` не задано
+`OUTREACH_SEND_ENABLED=true` и SMTP.
 
 Проверка:
 
@@ -85,7 +89,7 @@ API слушает только `127.0.0.1:8000`. Наружу — через ng
 cd /var/py/bizn/leadscanner
 .venv/bin/pip install -e .
 .venv/bin/alembic upgrade head
-systemctl restart leadscanner-api leadscanner-worker
+systemctl restart leadscanner-api leadscanner-worker leadscanner-outreach
 curl -s localhost:8010/health
 ```
 

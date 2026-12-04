@@ -1,6 +1,6 @@
 """Нормализация URL и доменов. Общая для импорта компаний и краулера."""
 import re
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 from app.scanner.patterns import SKIP_EXTENSIONS, SKIP_PATH_PATTERNS, SKIP_SCHEMES
 
@@ -10,6 +10,11 @@ from app.scanner.patterns import SKIP_EXTENSIONS, SKIP_PATH_PATTERNS, SKIP_SCHEM
 _HOST_RE = re.compile(r"^(localhost|\d{1,3}(\.\d{1,3}){3}|[^\s./:@]+(\.[^\s./:@]+)+)$")
 
 _IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+_ACTION_QUERY = re.compile(
+    r"(?:^|[&;])(?:action|do|add|remove|delete|submit|order|buy|add.to.cart|add2basket)"
+    r"(?:=|&|;|$)",
+    re.I,
+)
 
 _MULTI_LEVEL_SUFFIXES = {
     "com.ru", "net.ru", "org.ru", "pp.ru", "msk.ru", "spb.ru",
@@ -85,10 +90,18 @@ def is_crawlable(url: str, domain: str) -> bool:
     if not same_site(url, domain):
         return False
 
-    path = urlparse(lowered).path
+    parsed = urlparse(lowered)
+    if has_action_query(parsed.query):
+        return False
+    path = parsed.path
     if path.endswith(SKIP_EXTENSIONS):
         return False
     return all(skip not in path for skip in SKIP_PATH_PATTERNS)
+
+
+def has_action_query(query: str) -> bool:
+    """По таким параметрам ссылка может запускать изменение состояния."""
+    return bool(_ACTION_QUERY.search(unquote(query)))
 
 
 def host_port(url: str) -> str:

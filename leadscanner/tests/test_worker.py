@@ -76,6 +76,7 @@ async def test_worker_scans_and_persists(session, fixture_site) -> None:
     )
     assert float(company.lead_score) == float(run.lead_score)
     assert company.email_addresses == ["sales@promnasos.test"]
+    assert company.phone_numbers == ["74951234567", "78121234567", "79161234567"]
 
     issues = list((await session.execute(select(ScanIssue))).scalars())
     assert any(i.score_points > 0 for i in issues), "ни одна проблема не получила баллов"
@@ -90,6 +91,7 @@ async def test_failed_scan_keeps_previous_scores(session) -> None:
         lead_score=77,
         digital_score=60,
         problem_score=80,
+        phone_numbers=["74951234567"],
     )
     session.add(company)
     await session.commit()
@@ -108,3 +110,4 @@ async def test_failed_scan_keeps_previous_scores(session) -> None:
     await session.refresh(company)
     assert company.scan_status is ScanStatus.FAILED
     assert float(company.lead_score) == 77.0
+    assert company.phone_numbers == ["74951234567"]

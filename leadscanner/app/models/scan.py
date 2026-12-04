@@ -12,6 +12,8 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 from sqlalchemy.dialects.postgresql import JSONB
@@ -27,6 +29,9 @@ from app.models.base import (
     Severity,
     TrackingStatus,
 )
+
+
+ACTIVE_SCAN_PREDICATE = text("status IN ('PENDING', 'RUNNING')")
 
 
 class ScanRun(Base):
@@ -45,9 +50,10 @@ class ScanRun(Base):
     )
 
     queued_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()"
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     pages_discovered: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -92,6 +98,12 @@ class ScanRun(Base):
     __table_args__ = (
         # очередь worker'а выбирает PENDING по возрастанию id
         Index("ix_scan_runs_status_id", "status", "id"),
+        Index(
+            "uq_scan_runs_active_company",
+            "company_id",
+            unique=True,
+            postgresql_where=ACTIVE_SCAN_PREDICATE,
+        ),
     )
 
 
@@ -236,7 +248,7 @@ class ScanConsoleLog(Base):
     )
     location: Mapped[str | None] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()"
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

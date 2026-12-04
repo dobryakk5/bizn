@@ -113,6 +113,8 @@ async def scan_company(
     if company is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
     runs = await queue.enqueue(session, [company_id])
+    run = runs[0] if runs else await queue.existing_run(session, company_id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
     await session.commit()
-    await session.refresh(runs[0])
-    return runs[0]
+    return run

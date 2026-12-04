@@ -3,24 +3,29 @@ import logging
 from enum import Enum
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import storage
-from app.api import candidates, companies, reviews, scans
+from app.api import candidates, companies, outreach, reviews, scans
 from app.config import SCANNER_VERSION, settings
 from app.db import get_session
 from app.logging_config import setup_logging
 from app.company_filters import CompanyFilters, apply_company_filters
-from app.models import Company, CompanyCandidate, LeadReview, ScanConsoleLog, ScanForm, ScanIssue, ScanNetworkLog, ScanPage, ScanRun
+from app.models import Company, CompanyCandidate, LeadReview, OutreachMessage, OutreachStatus, ResolveStatus, ScanConsoleLog, ScanForm, ScanIssue, ScanNetworkLog, ScanPage, ScanRun
 from app.api.scans import SEVERITY_ORDER
-from app.models.base import LeadStatus, ScanStatus
+from app.outreach import service as outreach_service
+from app.outreach.sender import in_send_window, sending_configured
+from app.models.base import LeadStatus, ScanStatus, Severity
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +46,7 @@ app.include_router(companies.router)
 app.include_router(candidates.router)
 app.include_router(scans.router)
 app.include_router(reviews.router)
+app.include_router(outreach.router)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 
@@ -106,6 +112,87 @@ async def leads(
     )
 
 
+@app.get("/scan-queue", response_class=HTMLResponse)
+async def scan_queue(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    view: Literal["all", "pending", "running", "finished", "failed"] = "all",
+    q: str = Query("", max_length=160),
+    page: int = Query(1, ge=1),
+) -> HTMLResponse:
+    """По одному последнему скану на сайт и фактический порядок очереди."""
+    groups = {
+        "pending": ("В очереди", (ScanStatus.PENDING,)),
+        "running": ("В работе", (ScanStatus.RUNNING,)),
+        "finished": ("С результатом", (ScanStatus.COMPLETED, ScanStatus.PARTIAL)),
+        "failed": ("Сбой", (ScanStatus.FAILED, ScanStatus.BLOCKED)),
+    }
+    labels = {
+        ScanStatus.PENDING: "В очереди",
+        ScanStatus.RUNNING: "В работе",
+        ScanStatus.COMPLETED: "Завершён",
+        ScanStatus.PARTIAL: "Частичный результат",
+        ScanStatus.FAILED: "Ошибка",
+        ScanStatus.BLOCKED: "Заблокирован",
+    }
+    latest = select(func.max(ScanRun.id)).group_by(ScanRun.company_id)
+    filters = [ScanRun.id.in_(latest)]
+    q = q.strip()
+    if q:
+        filters.append(
+            Company.company_name.icontains(q, autoescape=True)
+            | Company.domain.icontains(q, autoescape=True)
+        )
+
+    counts = dict((await session.execute(
+        select(ScanRun.status, func.count()).join(Company).where(*filters).group_by(ScanRun.status)
+    )).all())
+    tabs = [{"key": "all", "label": "Все", "count": sum(counts.values())}]
+    for key, (label, statuses) in groups.items():
+        tabs.append({"key": key, "label": label, "count": sum(counts.get(s, 0) for s in statuses)})
+    if view != "all":
+        filters.append(ScanRun.status.in_(groups[view][1]))
+
+    total = next(tab["count"] for tab in tabs if tab["key"] == view)
+    per_page = 40
+    max_page = max(1, (total + per_page - 1) // per_page)
+    page = min(page, max_page)
+    positions = select(
+        ScanRun.id, func.row_number().over(order_by=ScanRun.id).label("position")
+    ).where(ScanRun.status == ScanStatus.PENDING).subquery()
+    status_order = case(
+        (ScanRun.status == ScanStatus.RUNNING, 0),
+        (ScanRun.status == ScanStatus.PENDING, 1),
+        else_=2,
+    )
+    statement = (
+        select(ScanRun, Company, positions.c.position)
+        .join(Company, Company.id == ScanRun.company_id)
+        .outerjoin(positions, positions.c.id == ScanRun.id)
+        .where(*filters)
+        .order_by(
+            status_order,
+            positions.c.position.asc().nulls_last(),
+            func.coalesce(ScanRun.finished_at, ScanRun.started_at, ScanRun.queued_at).desc(),
+            ScanRun.id.desc(),
+        )
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    )
+    rows = (await session.execute(statement)).all()
+    return templates.TemplateResponse(
+        request, "scan_queue.html",
+        {
+            "rows": rows, "tabs": tabs, "labels": labels, "view": view, "q": q,
+            "page": page, "max_page": max_page, "total": total,
+            "first": (page - 1) * per_page + 1,
+            "refreshing": bool(counts.get(ScanStatus.PENDING) or counts.get(ScanStatus.RUNNING)),
+            "moscow": ZoneInfo("Europe/Moscow"),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/candidates", response_class=HTMLResponse)
 async def candidate_pool(
     request: Request,
@@ -139,6 +226,67 @@ async def candidate_pool(
         request,
         "candidates.html",
         {"rows": rows, "total": total, "page": page, "max_page": max_page, "q": clean_q},
+    )
+
+
+@app.get("/outreach", response_class=HTMLResponse)
+async def outreach_page(request: Request, session: AsyncSession = Depends(get_session)) -> HTMLResponse:
+    """Две точки утверждения: найденные сайты и черновики писем."""
+    found = list(
+        (
+            await session.execute(
+                select(CompanyCandidate)
+                .where(CompanyCandidate.resolve_status == ResolveStatus.FOUND)
+                .order_by(CompanyCandidate.resolve_confidence.desc().nullslast(), CompanyCandidate.company_value_score.desc())
+                .limit(100)
+            )
+        ).scalars()
+    )
+    not_found = list(
+        (
+            await session.execute(
+                select(CompanyCandidate)
+                .where(CompanyCandidate.resolve_status == ResolveStatus.NOT_FOUND)
+                .order_by(CompanyCandidate.company_value_score.desc().nullslast())
+                .limit(50)
+            )
+        ).scalars()
+    )
+    message_rows = (
+        await session.execute(
+            select(OutreachMessage, Company)
+            .join(Company, Company.id == OutreachMessage.company_id)
+            .order_by(Company.lead_score.desc().nullslast(), OutreachMessage.id)
+            .limit(500)
+        )
+    ).all()
+    run_ids = [m.scan_run_id for m, _ in message_rows if m.scan_run_id]
+    messengers: dict[int, list] = {}
+    if run_ids:
+        for run in (await session.execute(select(ScanRun).where(ScanRun.id.in_(run_ids)))).scalars():
+            seen: dict[str, dict] = {}
+            for item in run.messengers or []:
+                seen.setdefault(item.get("url"), item)
+            messengers[run.id] = list(seen.values())[:4]
+    groups: dict[str, list] = {"drafts": [], "queued": [], "history": []}
+    for message, company in message_rows:
+        row = {"m": message, "c": company, "messengers": messengers.get(message.scan_run_id or 0, [])}
+        if message.status in (OutreachStatus.DRAFT, OutreachStatus.FAILED):
+            groups["drafts"].append(row)
+        elif message.status == OutreachStatus.APPROVED:
+            groups["queued"].append(row)
+        else:
+            groups["history"].append(row)
+    groups["history"].sort(key=lambda r: r["m"].sent_at or r["m"].updated_at, reverse=True)
+    return templates.TemplateResponse(
+        request,
+        "outreach.html",
+        {
+            "summary": await outreach_service.summary(session),
+            "feed": await outreach_service.feed_status(session, datetime.now(UTC)), "found": found, "not_found": not_found, **groups,
+            "send_enabled": settings.outreach_send_enabled, "send_configured": sending_configured(),
+            "in_window": in_send_window(), "settings": settings,
+        },
     )
 
 
@@ -195,7 +343,7 @@ async def company_card(
             "company": company, "run": run, "pages": pages, "issues": issues, "forms": forms,
             "console": console, "network": network, "reviews_by_issue": reviews_by_issue,
             "lead_statuses": list(LeadStatus), "why_interesting": _why_interesting(company, run, issues),
-            "report_checks": _report_checks(company, run, pages, forms, console, network),
+            "report_checks": _report_checks(company, run, pages, forms, console, network, issues),
         },
     )
 
@@ -238,6 +386,7 @@ def _report_checks(
     forms: list[ScanForm],
     console: list[ScanConsoleLog],
     network: list[ScanNetworkLog],
+    issues: list[ScanIssue],
 ) -> list[dict[str, str]]:
     """Понятная оператору расшифровка диагностических этапов последнего run."""
     if run is None:
@@ -259,6 +408,25 @@ def _report_checks(
         {"name": "Атрибуция", "status": "WARN" if run.attribution_risk and "HIGH" in run.attribution_risk.value else "INFO", "detail": run.attribution_risk.value if run.attribution_risk else "Не проверена"},
         {"name": "Мобильная версия", "status": "WARN" if mobile else "PASS", "detail": f"Проблем: {len(mobile)}" if mobile else "Критичных проблем не найдено"},
     ]
+    for name, issue_types in (
+        ("Битые внутренние ссылки", {"BROKEN_LINK"}),
+        ("Canonical", {"CANONICAL_MISSING", "CANONICAL_CONFLICT", "CANONICAL_TARGET"}),
+        ("Индексация", {"PAGE_NOINDEX", "ROBOTS_DISALLOW"}),
+        ("Скорость загрузки", {"SLOW_PAGE"}),
+    ):
+        findings = [issue for issue in issues if issue.issue_type in issue_types]
+        detail = "На проверенных адресах замечаний нет"
+        if run.status not in (ScanStatus.COMPLETED, ScanStatus.PARTIAL) or run.scanner_version in (
+            "0.1.0", "0.2.0", None,
+        ):
+            detail = "Нет результатов проверки"
+        if findings:
+            detail = f"Замечаний: {len(findings)}"
+        checks.append({
+            "name": name,
+            "status": "WARN" if any(item.severity != Severity.INFO for item in findings) else "INFO",
+            "detail": detail,
+        })
     return checks
 
 

@@ -1,8 +1,13 @@
 """Исходный пул компаний до подтверждения официального сайта."""
-from sqlalchemy import ForeignKey, Integer, Numeric, String, Text
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy.dialects.postgresql import ENUM as PgEnum
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, ResolveStatus, TimestampMixin
 
 
 class CompanyCandidate(Base, TimestampMixin):
@@ -23,3 +28,14 @@ class CompanyCandidate(Base, TimestampMixin):
     company_id: Mapped[int | None] = mapped_column(
         ForeignKey("companies.id", ondelete="SET NULL"), unique=True, index=True
     )
+
+    # автоматический поиск официального сайта (app/outreach/resolver.py)
+    resolve_status: Mapped[ResolveStatus | None] = mapped_column(
+        PgEnum(ResolveStatus, name="resolve_status", create_type=False), index=True
+    )
+    resolved_url: Mapped[str | None] = mapped_column(Text)
+    resolve_confidence: Mapped[float | None] = mapped_column(Float)
+    # сигналы проверки и все опробованные адреса — оператор видит, на чём сошлось
+    resolve_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    resolve_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

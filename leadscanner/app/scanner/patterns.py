@@ -72,6 +72,7 @@ SKIP_PATH_PATTERNS: tuple[str, ...] = (
     "/cart",
     "/korzina",
     "/basket",
+    "/checkout",
     "/compare",
     "/sravnenie",
     "/favorites",

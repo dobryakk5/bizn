@@ -23,6 +23,9 @@ import pytest_asyncio  # noqa: E402
 from tests.fixture_server import FixtureServer  # noqa: E402
 
 TABLES = (
+    "app_state",
+    "outreach_optouts",
+    "outreach_messages",
     "company_candidates",
     "lead_reviews",
     "scan_network_logs",

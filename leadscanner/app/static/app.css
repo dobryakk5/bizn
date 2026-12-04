@@ -73,4 +73,56 @@ input, select, textarea, button { font: inherit; padding: 5px 7px; }
 .form-message { color: var(--muted); font-size: 12px; align-self: center; }
 .diagnostics details { margin: 8px 0; }
 .diagnostics summary { cursor: pointer; font-weight: 600; }
+.inline-form label { display: inline-flex; align-items: center; gap: 6px; }
+.inline-form input[type=number] { width: 80px; }
+.outreach-table .url-input { width: 100%; min-width: 220px; }
+.draft { margin-bottom: 16px; }
+.draft label { display: block; }
+.draft input, .draft select, .draft textarea { width: 100%; }
+.draft textarea { font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pool-banner code { font-size: 12px; }
 @media (max-width: 700px) { main { padding: 16px; } .scores { gap: 14px; flex-wrap: wrap; } table.leads { font-size: 12px; } }
+
+.topbar nav { flex-wrap: wrap; }
+.topbar nav a[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.scan-queue { max-width: 1180px; }
+.scan-queue-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.scan-queue-heading h1 { font-size: 24px; margin-bottom: 0; }
+.scan-queue-heading p { margin: 4px 0 0; }
+.scan-queue-search { margin: 20px 0 16px; }
+.scan-queue-search label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.scan-queue-search > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.scan-queue-search input { width: min(320px, 100%); }
+.scan-queue-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.scan-queue-tabs a { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; color: inherit; text-decoration: none; }
+.scan-queue-tabs a[aria-current="page"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.scan-queue-tabs a:hover span { text-decoration: underline; }
+.scan-queue-tabs span { color: var(--muted); font-size: 12px; }
+.scan-queue-tabs strong { font-size: 21px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.scan-queue-caption { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; font-size: 12px; }
+.scan-queue-caption p { margin: 0; }
+.scan-queue-table { margin-top: 8px; }
+.scan-queue-table td > .domain { display: block; margin-top: 2px; }
+.scan-queue-table .num { white-space: nowrap; }
+.scan-queue-company { font-weight: 600; }
+.scan-queue-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scan-queue-badge { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 12px; font-weight: 600; }
+.scan-queue-pending { background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.scan-queue-running { background: color-mix(in srgb, #3b82f6 20%, transparent); }
+.scan-queue-completed { background: color-mix(in srgb, #22c55e 20%, transparent); }
+.scan-queue-partial { background: color-mix(in srgb, #eab308 22%, transparent); }
+.scan-queue-failed, .scan-queue-blocked { background: color-mix(in srgb, #ef4444 19%, transparent); }
+.scan-queue-empty { padding: 20px 0; color: var(--muted); }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; }
+  .scan-queue-table td:first-child { min-width: 160px; }
+}
+
+.company-contact-card { margin: 14px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; }
+.company-contact-card h2 { margin: 0 0 10px; }
+.company-contact-card dl { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 0; }
+.company-contact-card dt { color: var(--muted); font-size: 12px; }
+.company-contact-card dd { margin: 3px 0 0; }
+.company-contact-card ul { margin: 0; padding: 0; list-style: none; }
+.company-contact-card li + li { margin-top: 3px; }
+.company-contact-card a { overflow-wrap: anywhere; }

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Очередь сканов · Lead Scanner{% endblock %}
+{% block content %}
+<section class="scan-queue">
+  <header class="scan-queue-heading">
+    <div>
+      <h1>Очередь сканов</h1>
+      <p class="meta">Последний запуск по каждому сайту</p>
+    </div>
+    <a class="button-link" href="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">Обновить</a>
+  </header>
+
+  <form class="scan-queue-search" method="get" action="/scan-queue" role="search">
+    <input type="hidden" name="view" value="{{ view }}">
+    <label for="scan-site-search">Компания или домен</label>
+    <div>
+      <input id="scan-site-search" name="q" value="{{ q }}" type="search" maxlength="160" placeholder="Например, avanpost.ru">
+      <button type="submit">Найти</button>
+      {% if q %}<a href="{{ request.url_for('scan_queue').include_query_params(view=view) }}">Сбросить</a>{% endif %}
+    </div>
+  </form>
+
+  <div id="scan-queue-results" {% if refreshing %}data-refresh{% endif %}>
+    <nav class="scan-queue-tabs" aria-label="Статус скана">
+      {% for tab in tabs %}
+      <a href="{{ request.url_for('scan_queue').include_query_params(view=tab.key, q=q) }}" {% if tab.key == view %}aria-current="page"{% endif %}>
+        <span>{{ tab.label }}</span><strong>{{ tab.count }}</strong>
+      </a>
+      {% endfor %}
+    </nav>
+
+    {% if rows %}
+      <div class="scan-queue-caption">
+        <p class="meta">Показано {{ first }}–{{ first + rows|length - 1 }} из {{ total }}</p>
+        {% if refreshing %}<span class="meta">Обновляется каждые 30 с</span>{% endif %}
+      </div>
+      <div class="table-wrap">
+        <table class="leads scan-queue-table" aria-label="Последние сканы сайтов">
+          <thead>
+            <tr><th scope="col">Сайт</th><th scope="col">Статус</th><th scope="col">Время, МСК</th><th scope="col" class="num">Страницы</th><th scope="col">Скан</th></tr>
+          </thead>
+          <tbody>
+            {% for run, company, position in rows %}
+            {% set state = run.status.value %}
+            {% set active = state in ('PENDING', 'RUNNING') %}
+            {% set timestamp = run.finished_at or run.started_at or run.queued_at %}
+            <tr>
+              <td><a class="scan-queue-company" href="/companies/{{ company.id }}">{{ company.company_name }}</a><span class="domain">{{ company.domain }}</span></td>
+              <td>
+                <span class="scan-queue-badge scan-queue-{{ state|lower }}">{{ labels[run.status] }}</span>
+                {% if position %}<span class="domain">Место {{ position }}</span>{% endif %}
+                {% if run.error_message %}<span class="failure-reason">{{ run.error_message }}</span>{% endif %}
+              </td>
+              <td class="scan-queue-time">
+                <time datetime="{{ timestamp.isoformat() }}">{{ timestamp.astimezone(moscow).strftime('%d.%m.%Y %H:%M') }}</time>
+                <span class="domain">{{ 'Поставлен' if state == 'PENDING' else 'Начат' if state == 'RUNNING' else 'Завершён' if run.finished_at else 'Последняя отметка' }}</span>
+              </td>
+              <td class="num">{{ '—' if active else '%s / %s'|format(run.pages_scanned, run.pages_discovered) }}</td>
+              <td>
+                {% if active %}<span>#{{ run.id }}</span>{% else %}<a href="/companies/{{ company.id }}">Скан #{{ run.id }}</a>{% endif %}
+                <span class="domain">v{{ run.scanner_version }}</span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if max_page > 1 %}
+        <nav class="pagination" aria-label="Страницы очереди">
+          {% if page > 1 %}<a href="{{ request.url_for('scan_queue').include_query_params(view=view, q=q, page=page-1) }}">← Назад</a>{% endif %}
+          <span>{{ page }} из {{ max_page }}</span>
+          {% if page < max_page %}<a href="{{ request.url_for('scan_queue').include_query_params(view=view, q=q, page=page+1) }}">Далее →</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p class="scan-queue-empty">{{ 'По запросу в этом разделе ничего не найдено.' if q else 'В этом разделе пока нет сайтов.' }}</p>
+    {% endif %}
+  </div>
+</section>
+<script>
+  const refreshQueue = async () => {
+    const current = document.querySelector('#scan-queue-results[data-refresh]');
+    if (!current) return;
+
+    if (!document.hidden && !current.contains(document.activeElement)) {
+      try {
+        const response = await fetch(window.location.href, { cache: 'no-store' });
+        if (response.ok && !current.contains(document.activeElement)) {
+          const updated = new DOMParser().parseFromString(await response.text(), 'text/html');
+          const results = updated.querySelector('#scan-queue-results');
+          if (results && !current.contains(document.activeElement)) current.replaceWith(results);
+        }
+      } catch {
+        // При сетевом сбое оставляем уже показанные данные до следующего запроса.
+      }
+    }
+
+    if (document.querySelector('#scan-queue-results[data-refresh]')) {
+      window.setTimeout(refreshQueue, 30000);
+    }
+  };
+
+  if (document.querySelector('#scan-queue-results[data-refresh]')) {
+    window.setTimeout(refreshQueue, 30000);
+  }
+</script>
+{% endblock %}

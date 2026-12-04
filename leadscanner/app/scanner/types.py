@@ -102,6 +102,12 @@ class PageResult:
     forms: list[FormResult] = field(default_factory=list)
     console: list[ConsoleEntry] = field(default_factory=list)
     network: list[NetworkEntry] = field(default_factory=list)
+    audit_links: list[str] = field(default_factory=list)
+    audit_html: bool = False
+    canonical_urls: list[str] = field(default_factory=list)
+    robots_meta: list[tuple[str, str]] = field(default_factory=list)
+    robots_headers: list[str] = field(default_factory=list)
+    ttfb_ms: int | None = None
 
     @property
     def ok(self) -> bool:

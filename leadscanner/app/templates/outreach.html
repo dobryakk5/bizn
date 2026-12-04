@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Рассылка{% endblock %}
+{% block content %}
+{% set r = summary.resolve %}{% set m = summary.messages %}
+<div class="page-heading"><div><h1>Конвейер: сайт → скан → письмо</h1>
+<p class="meta">Поиск сайта: в очереди {{ r.get('PENDING', 0) + r.get('RUNNING', 0) }} · на проверке {{ r.get('FOUND', 0) }} · утверждено {{ r.get('APPROVED', 0) }} · не найдено {{ r.get('NOT_FOUND', 0) }} · отклонено {{ r.get('REJECTED', 0) }}<br>
+Письма: черновиков {{ m.get('DRAFT', 0) }} · в очереди {{ m.get('APPROVED', 0) }} · отправлено {{ m.get('SENT', 0) }} · ответили {{ m.get('REPLIED', 0) }} · отписались {{ m.get('OPTED_OUT', 0) }} · ошибок {{ m.get('FAILED', 0) }}</p></div></div>
+
+{% if not send_enabled %}<p class="pool-banner">Отправка выключена: утверждённые письма копятся в очереди. Включается в <code>.env</code>: <code>OUTREACH_SEND_ENABLED=true</code> + SMTP.</p>
+{% elif not send_configured %}<p class="pool-banner">Отправка включена, но не настроены <code>SMTP_HOST</code> / <code>OUTREACH_FROM_EMAIL</code>.</p>
+{% elif not in_window %}<p class="pool-banner">Сейчас вне окна отправки ({{ settings.outreach_send_hour_start }}:00–{{ settings.outreach_send_hour_end }}:00 МСК, будни) — очередь уйдёт в рабочее время.</p>{% endif %}
+
+{% if settings.outreach_daily_target > 0 %}<p class="meta"><b>Сегодня готово писем: {{ feed.drafts_today }} из {{ settings.outreach_daily_target }}.</b> Кандидатов взято в работу: {{ feed.candidates_today }} (потолок {{ settings.resolver_daily_max }}){% if feed.busy %} · порция в работе{% endif %}. В будни worker добирает кандидатов сам{% if settings.outreach_digest_to %}, сводка уходит на {{ settings.outreach_digest_to }} в {{ settings.outreach_digest_hour }}:00{% endif %}.</p>{% endif %}
+<div class="card-actions"><form id="resolve-form" class="inline-form"><label>Взять вне очереди ещё <input name="limit" type="number" min="1" max="5000" value="100"> кандидатов по Company Score</label><button>Запустить поиск</button></form><span id="resolve-message" class="form-message"></span></div>
+<p class="meta">Поиск: {{ settings.search_provider }}{% if settings.search_provider == 'none' %} (только угадывание домена по названию){% endif %}. ИНН на сайте ≥ {{ settings.resolver_auto_approve_confidence }} — сайт утверждается и уходит в скан сам.</p>
+
+<h2>1. Сайты на проверку ({{ found|length }})</h2>
+{% if found %}
+<p class="meta">Сайт найден, но ИНН на нём не нашёлся. Проверьте адрес, при необходимости исправьте и утвердите.</p>
+<div class="table-wrap"><table class="leads outreach-table" id="domains-table">
+<thead><tr><th><input type="checkbox" class="select-all" data-target="domains-table"></th><th>Компания</th><th>Сайт</th><th class="num">Уверенность</th><th>На чём сошлось</th></tr></thead>
+<tbody>{% for c in found %}{% set best = (c.resolve_evidence or {}).get('best') or {} %}<tr data-id="{{ c.id }}">
+<td><input type="checkbox" class="row-check"></td>
+<td><b>{{ c.company_name }}</b><br><span class="domain">ИНН {{ c.inn }} · {{ c.region or '—' }}</span></td>
+<td><input class="url-input" value="{{ c.resolved_url or '' }}"><br><a href="{{ c.resolved_url }}" target="_blank" rel="noopener noreferrer">открыть</a>{% if (c.resolve_evidence or {}).get('auto_approve_error') %}<div class="failure-reason">{{ c.resolve_evidence.auto_approve_error }}</div>{% endif %}</td>
+<td class="num strong">{{ '%.2f'|format(c.resolve_confidence or 0) }}</td>
+<td>{% for s in best.get('signals', []) %}<div>{{ s }}</div>{% endfor %}</td>
+</tr>{% endfor %}</tbody></table></div>
+<div class="card-actions"><button data-action="approve-domains">Утвердить выбранные → скан</button><button class="secondary" data-action="reject-domains">Отклонить выбранные</button><span id="domains-message" class="form-message"></span></div>
+{% else %}<p class="empty">Нечего проверять.</p>{% endif %}
+
+{% if not_found %}
+<details class="diagnostics"><summary>Сайт не найден автоматически — ввести вручную ({{ not_found|length }} из {{ r.get('NOT_FOUND', 0) }})</summary>
+<div class="table-wrap"><table class="leads outreach-table" id="manual-table">
+<thead><tr><th>Компания</th><th>Регион</th><th class="num">Company Score</th><th>Сайт</th></tr></thead>
+<tbody>{% for c in not_found %}<tr data-id="{{ c.id }}"><td><b>{{ c.company_name }}</b><br><span class="domain">ИНН {{ c.inn }}</span></td><td>{{ c.region or '—' }}</td><td class="num">{{ '%.0f'|format(c.company_value_score) if c.company_value_score is not none else '—' }}</td>
+<td><form class="manual-domain"><input name="url" type="url" required placeholder="https://official-site.ru"><button>Утвердить → скан</button></form></td></tr>{% endfor %}</tbody></table></div>
+<span id="manual-message" class="form-message"></span>
+</details>
+{% endif %}
+
+<h2>2. Письма на утверждение ({{ drafts|length }})</h2>
+<div class="card-actions"><button class="secondary" data-action="generate-drafts">Сгенерировать черновики сейчас</button><span class="meta">Worker делает это сам раз в {{ (settings.outreach_draft_interval / 60)|round|int }} мин.</span></div>
+{% if drafts %}
+<div id="drafts">{% for row in drafts %}{% set msg = row.m %}{% set c = row.c %}
+<section class="review-card draft" data-id="{{ msg.id }}">
+<label class="check"><input type="checkbox" class="row-check" checked> <b>{{ c.company_name }}</b> · <a href="/companies/{{ c.id }}" target="_blank">отчёт</a> · Lead {{ '%.0f'|format(c.lead_score or 0) }} · шаблон {{ msg.template }}{% if msg.status.value == 'FAILED' %} · <span class="failure-reason">ошибка отправки: {{ msg.error_message }}</span>{% endif %}</label>
+<label>Кому<select name="to_email">{% for e in (c.email_addresses or []) %}<option {% if e == msg.to_email %}selected{% endif %}>{{ e }}</option>{% endfor %}{% if msg.to_email not in (c.email_addresses or []) %}<option selected>{{ msg.to_email }}</option>{% endif %}</select></label>
+<label>Тема<input name="subject" value="{{ msg.subject }}"></label>
+<label>Текст<textarea name="body" rows="16">{{ msg.body }}</textarea></label>
+{% if row.messengers %}<p class="meta">Мессенджеры на сайте (вручную): {% for item in row.messengers %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.messenger }}</a> {% endfor %}</p>{% endif %}
+</section>{% endfor %}</div>
+<div class="card-actions"><button data-action="approve-messages">Отправить выбранные</button><button class="secondary" data-action="discard-messages">Не писать выбранным</button><span id="messages-message" class="form-message"></span></div>
+{% else %}<p class="empty">Черновиков нет. Они появляются для компаний со сканом, Lead Score ≥ {{ settings.outreach_min_lead_score|int }}, HIGH-находкой и найденным email.</p>{% endif %}
+
+{% if queued %}
+<h2>В очереди на отправку ({{ queued|length }})</h2>
+<div class="table-wrap"><table class="leads"><thead><tr><th>Компания</th><th>Кому</th><th>Тема</th></tr></thead><tbody>
+{% for row in queued %}<tr><td><a href="/companies/{{ row.c.id }}">{{ row.c.company_name }}</a></td><td>{{ row.m.to_email }}</td><td>{{ row.m.subject }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<h2>3. Отправленные и ответы</h2>
+{% if history %}
+<div class="table-wrap"><table class="leads"><thead><tr><th>Компания</th><th>Статус</th><th>Кому</th><th>Отправлено</th><th>Ответ</th></tr></thead><tbody>
+{% for row in history %}{% set msg = row.m %}<tr><td><a href="/companies/{{ row.c.id }}">{{ row.c.company_name }}</a></td><td><span class="status">{{ msg.status.value }}</span></td><td>{{ msg.to_email }}</td><td>{{ msg.sent_at.strftime('%d.%m %H:%M') if msg.sent_at else '—' }}</td><td>{% if msg.reply_snippet %}<details><summary>{{ msg.replied_at.strftime('%d.%m %H:%M') if msg.replied_at else '' }}</summary><pre>{{ msg.reply_snippet }}</pre></details>{% elif msg.error_message %}<span class="failure-reason">{{ msg.error_message }}</span>{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="empty">Пока ничего не отправлено.</p>{% endif %}
+
+<script>
+const post = async (url, body) => {
+  const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : `HTTP ${response.status}`);
+  return data;
+};
+const say = (id, text) => { document.getElementById(id).textContent = text; };
+const checkedRows = (selector) => [...document.querySelectorAll(selector)].filter((row) => row.querySelector('.row-check')?.checked);
+const run = async (button, messageId, action) => {
+  button.disabled = true;
+  try { say(messageId, await action()); setTimeout(() => location.reload(), 1200); }
+  catch (error) { say(messageId, error.message); button.disabled = false; }
+};
+
+document.querySelectorAll('.select-all').forEach((box) => box.addEventListener('change', () => {
+  document.querySelectorAll(`#${box.dataset.target} .row-check`).forEach((item) => { item.checked = box.checked; });
+}));
+
+document.getElementById('resolve-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const limit = Number(new FormData(event.target).get('limit'));
+  run(event.target.querySelector('button'), 'resolve-message', async () => `В очередь поиска: ${(await post('/api/outreach/resolve', {limit})).queued}`);
+});
+
+const actions = {
+  'approve-domains': () => {
+    const items = checkedRows('#domains-table tbody tr').map((row) => ({candidate_id: Number(row.dataset.id), url: row.querySelector('.url-input').value}));
+    return ['domains-message', async () => {
+      const data = await post('/api/outreach/domains/approve', {items});
+      const errors = data.results.filter((r) => !r.ok).map((r) => `#${r.candidate_id}: ${r.error}`);
+      return `Утверждено и поставлено в скан: ${data.approved}${errors.length ? '. ' + errors.join('; ') : ''}`;
+    }];
+  },
+  'reject-domains': () => {
+    const ids = checkedRows('#domains-table tbody tr').map((row) => Number(row.dataset.id));
+    return ['domains-message', async () => `Отклонено: ${(await post('/api/outreach/domains/reject', {ids})).rejected}`];
+  },
+  'generate-drafts': () => ['messages-message', async () => `Создано черновиков: ${(await post('/api/outreach/drafts/generate', {limit: 50})).created}`],
+  'approve-messages': () => {
+    const items = checkedRows('#drafts .draft').map((card) => ({
+      id: Number(card.dataset.id),
+      to_email: card.querySelector('[name=to_email]').value,
+      subject: card.querySelector('[name=subject]').value,
+      body: card.querySelector('[name=body]').value,
+    }));
+    return ['messages-message', async () => `В очередь отправки: ${(await post('/api/outreach/messages/approve', {items})).approved}`];
+  },
+  'discard-messages': () => {
+    const ids = checkedRows('#drafts .draft').map((card) => Number(card.dataset.id));
+    return ['messages-message', async () => `Не писать: ${(await post('/api/outreach/messages/discard', {ids})).discarded}`];
+  },
+};
+document.querySelectorAll('[data-action]').forEach((button) => button.addEventListener('click', () => {
+  const [messageId, action] = actions[button.dataset.action]();
+  run(button, messageId, action);
+}));
+
+document.querySelectorAll('.manual-domain').forEach((form) => form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const row = form.closest('tr');
+  const url = new FormData(form).get('url');
+  run(form.querySelector('button'), 'manual-message', async () => {
+    const data = await post('/api/outreach/domains/approve', {items: [{candidate_id: Number(row.dataset.id), url}]});
+    if (!data.results[0].ok) throw new Error(data.results[0].error);
+    return 'Утверждено, компания в очереди скана';
+  });
+}));
+</script>
+{% endblock %}

@@ -1,7 +1,7 @@
 """Оценка находок человеком (ТЗ §57, §63, §69)."""
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,7 +30,7 @@ class LeadReview(Base):
     )
     comment: Mapped[str | None] = mapped_column(Text)
     reviewed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default="now()"
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     __table_args__ = (UniqueConstraint("scan_issue_id", name="uq_lead_reviews_issue"),)

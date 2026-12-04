@@ -94,28 +94,34 @@ class BrowserPool:
     def __init__(self) -> None:
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+        self._launch_lock = asyncio.Lock()
 
     async def start(self) -> None:
-        self._playwright = await async_playwright().start()
-        proxy = settings.proxy_config
-        self._browser = await self._playwright.chromium.launch(
-            headless=True,
-            args=["--disable-dev-shm-usage", "--no-sandbox"],
-            proxy=proxy,
-        )
-        # в лог пишем только адрес прокси, без логина и пароля
-        logger.info(
-            "chromium started",
-            extra={"operation": "browser", "status": proxy["server"] if proxy else "direct"},
-        )
+        async with self._launch_lock:
+            if self._browser is not None and self._browser.is_connected():
+                return
+            if self._playwright is None:
+                self._playwright = await async_playwright().start()
+            proxy = settings.proxy_config
+            self._browser = await self._playwright.chromium.launch(
+                headless=True,
+                args=["--disable-dev-shm-usage", "--no-sandbox"],
+                proxy=proxy,
+            )
+            logger.info(
+                "chromium started",
+                extra={"operation": "browser", "status": proxy["server"] if proxy else "direct"},
+            )
 
     async def stop(self) -> None:
-        if self._browser is not None:
-            await self._browser.close()
+        try:
+            if self._browser is not None:
+                await close_browser_resource(self._browser)
+        finally:
             self._browser = None
-        if self._playwright is not None:
-            await self._playwright.stop()
-            self._playwright = None
+            if self._playwright is not None:
+                await self._playwright.stop()
+                self._playwright = None
         logger.info("chromium stopped")
 
     @asynccontextmanager
@@ -134,7 +140,11 @@ class BrowserPool:
         if self._browser is None:
             raise RuntimeError("BrowserPool не запущен")
 
-        context = await self._browser.new_context(
+        if not self._browser.is_connected():
+            await self.start()
+        browser = self._browser
+        assert browser is not None
+        context = await browser.new_context(
             user_agent=USER_AGENT,
             viewport=MOBILE_VIEWPORT if mobile else DESKTOP_VIEWPORT,
             locale="ru-RU",
@@ -146,11 +156,11 @@ class BrowserPool:
         context.set_default_navigation_timeout(settings.navigation_timeout)
 
         guard = ContextGuard(domain=domain)
-        await context.route("**/*", guard.handle)
         try:
+            await context.route("**/*", guard.handle)
             yield context, guard
         finally:
-            await context.close()
+            await close_browser_resource(context)
 
 
 async def navigate(page: Any, url: str, timeout: int | None = None) -> NavigationResult:
@@ -159,14 +169,14 @@ async def navigate(page: Any, url: str, timeout: int | None = None) -> Navigatio
     response: Response | None = None
     error: str | None = None
     timeout_ms = timeout or settings.page_timeout
+    navigation = asyncio.create_task(
+        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+    )
     try:
         # В норме Playwright сам прерывает page.goto по своему timeout. На
         # отдельных медленных/сломанных сайтах это ожидание может не
         # завершиться (например, после оборванного соединения). Внешний
         # asyncio-таймер не даёт такой вкладке навсегда занять слот воркера.
-        navigation = asyncio.create_task(
-            page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-        )
         done, _ = await asyncio.wait({navigation}, timeout=timeout_ms / 1000 + 2)
         if navigation not in done:
             # wait_for ждёт, пока отменяемая coroutine реально завершится.
@@ -180,10 +190,14 @@ async def navigate(page: Any, url: str, timeout: int | None = None) -> Navigatio
             response = navigation.result()
     except PlaywrightError as exc:
         error = _short_error(exc)
+    except asyncio.CancelledError:
+        navigation.cancel()
+        navigation.add_done_callback(_consume_task_result)
+        raise
 
     duration = max((await _now_ms(page)) - start, 0)
     try:
-        timings = await asyncio.wait_for(_navigation_timings(page), timeout=2)
+        timings = await asyncio.wait_for(navigation_timings(page), timeout=2)
     except TimeoutError:
         timings = {"domContentLoaded": None, "load": None}
     return NavigationResult(
@@ -202,14 +216,15 @@ async def _now_ms(page: Any) -> int:
     return int(time.monotonic() * 1000)
 
 
-async def _navigation_timings(page: Any) -> dict[str, int | None]:
-    """DOMContentLoaded и load из Navigation Timing (ТЗ §54)."""
+async def navigation_timings(page: Any) -> dict[str, int | None]:
+    """Замеры текущего документа из Navigation Timing."""
     script = """() => {
         const nav = performance.getEntriesByType('navigation')[0];
         if (!nav) return {domContentLoaded: null, load: null};
         return {
             domContentLoaded: Math.round(nav.domContentLoadedEventEnd) || null,
             load: Math.round(nav.loadEventEnd) || null,
+            ttfb: Math.round(nav.responseStart) || null,
         };
     }"""
     try:
@@ -221,6 +236,23 @@ async def _navigation_timings(page: Any) -> dict[str, int | None]:
 def _short_error(exc: BaseException) -> str:
     first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else exc.__class__.__name__
     return first_line[:500]
+
+
+async def close_browser_resource(resource: Any) -> None:
+    """Ограничивает ожидание очистки после падения или таймаута браузера."""
+    closing = asyncio.create_task(resource.close())
+    try:
+        done, _ = await asyncio.wait({closing}, timeout=2)
+        if closing in done:
+            closing.result()
+        else:
+            logger.warning("browser resource close timed out")
+    except PlaywrightError as exc:
+        logger.info("browser resource close failed", extra={"error": _short_error(exc)})
+    finally:
+        if not closing.done():
+            closing.cancel()
+        closing.add_done_callback(_consume_task_result)
 
 
 def _consume_task_result(task: asyncio.Task[Any]) -> None:

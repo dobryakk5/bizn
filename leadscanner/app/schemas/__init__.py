@@ -6,6 +6,7 @@ from app.models.base import (
     AttributionRisk,
     FormType,
     LeadStatus,
+    OutreachStatus,
     PageType,
     ReviewVerdict,
     ScanStatus,
@@ -26,6 +27,7 @@ class CompanyOut(ORMModel):
     url: str
     domain: str
     email_addresses: list[str] | None
+    phone_numbers: list[str] | None = None
     company_value_score: float | None
     digital_score: float | None
     problem_score: float | None
@@ -169,11 +171,13 @@ class ImportReportOut(BaseModel):
 
 
 class BatchScanRequest(BaseModel):
-    """Либо явный список компаний, либо все ещё не сканированные (ТЗ §47)."""
+    """Либо явный список компаний, либо все ещё не сканированные (ТЗ §47),
+    либо перескан всех, чей последний скан старше N дней."""
 
     company_ids: list[int] | None = None
     all_pending: bool = False
     cohort: str | None = None
+    rescan_older_than_days: int | None = Field(None, ge=0, le=3650)
 
 
 class BatchScanResponse(BaseModel):
@@ -199,6 +203,52 @@ class ReviewOut(ORMModel):
     verdict: ReviewVerdict
     comment: str | None
     reviewed_at: datetime
+
+
+class ResolveEnqueueIn(BaseModel):
+    limit: int = Field(100, ge=1, le=5000)
+
+
+class DomainApproveItem(BaseModel):
+    candidate_id: int
+    url: str | None = Field(None, max_length=2000)
+
+
+class DomainApproveIn(BaseModel):
+    items: list[DomainApproveItem]
+
+
+class IdsIn(BaseModel):
+    ids: list[int]
+
+
+class DraftsGenerateIn(BaseModel):
+    limit: int = Field(50, ge=1, le=1000)
+
+
+class MessageApproveItem(BaseModel):
+    id: int
+    to_email: str | None = Field(None, max_length=320)
+    subject: str | None = Field(None, max_length=500)
+    body: str | None = Field(None, max_length=20000)
+
+
+class MessageApproveIn(BaseModel):
+    items: list[MessageApproveItem]
+
+
+class OutreachMessageOut(ORMModel):
+    id: int
+    company_id: int
+    status: OutreachStatus
+    to_email: str
+    subject: str
+    body: str
+    template: str
+    sent_at: datetime | None
+    replied_at: datetime | None
+    reply_snippet: str | None
+    error_message: str | None
 
 
 CompanyDetail.model_rebuild()

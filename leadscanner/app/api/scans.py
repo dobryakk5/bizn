@@ -35,9 +35,12 @@ async def batch_scan(
     payload: BatchScanRequest, session: AsyncSession = Depends(get_session)
 ) -> BatchScanResponse:
     targets = sum(bool(value) for value in (payload.all_pending, payload.company_ids, payload.cohort))
+    targets += payload.rescan_older_than_days is not None
     if targets != 1:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "укажите ровно один способ выбора компаний")
-    if payload.all_pending:
+    if payload.rescan_older_than_days is not None:
+        runs = await queue.enqueue_stale(session, payload.rescan_older_than_days)
+    elif payload.all_pending:
         runs = await queue.enqueue_pending(session)
     elif payload.company_ids:
         runs = await queue.enqueue(session, payload.company_ids)

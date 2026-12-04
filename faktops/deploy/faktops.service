@@ -1,0 +1,22 @@
+[Unit]
+Description=FaktOps public website and lead form
+After=network.target
+
+[Service]
+Type=exec
+User=faktops
+Group=www-data
+WorkingDirectory=/var/www/faktops
+EnvironmentFile=-/etc/faktops/smtp.env
+RuntimeDirectory=faktops
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/var/www/faktops/.venv/bin/uvicorn app:app --uds /run/faktops/uvicorn.sock --forwarded-allow-ips=*
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

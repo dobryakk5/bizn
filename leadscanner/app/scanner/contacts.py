@@ -11,7 +11,7 @@ from app.scanner.patterns import MESSENGER_SIGNATURES, TEXT_PHONE_RE
 
 logger = logging.getLogger(__name__)
 
-_DIGITS_RE = re.compile(r"\D+")
+_DIGITS_RE = re.compile(r"[^0-9]+")
 _EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,63}\b", re.I)
 
 
@@ -75,8 +75,9 @@ async def detect(page: Any, page_url: str) -> ContactsResult:
 
 def normalize_phone(href: str) -> str:
     """tel:+7 (495) 123-45-67 -> 74951234567. Нужен для подсчёта уникальных."""
-    digits = _DIGITS_RE.sub("", href.replace("tel:", ""))
-    if len(digits) < 10:
+    number = unquote(href).strip().lower().removeprefix("tel:").split(";", 1)[0].split("?", 1)[0]
+    digits = _DIGITS_RE.sub("", number)
+    if not 10 <= len(digits) <= 15:
         return ""
     # 8 и +7 — один и тот же российский номер
     if len(digits) == 11 and digits.startswith("8"):

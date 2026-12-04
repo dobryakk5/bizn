@@ -4,7 +4,9 @@ from app.models.base import (
     CatalogSize,
     FormType,
     LeadStatus,
+    OutreachStatus,
     PageType,
+    ResolveStatus,
     ReviewVerdict,
     ScanStatus,
     Severity,
@@ -12,7 +14,9 @@ from app.models.base import (
 )
 from app.models.company import Company
 from app.models.candidate import CompanyCandidate
+from app.models.outreach import OutreachMessage, OutreachOptOut
 from app.models.review import LeadReview
+from app.models.state import AppState
 from app.models.scan import (
     ScanConsoleLog,
     ScanForm,
@@ -23,6 +27,7 @@ from app.models.scan import (
 )
 
 __all__ = [
+    "AppState",
     "AttributionRisk",
     "Base",
     "CatalogSize",
@@ -31,7 +36,11 @@ __all__ = [
     "FormType",
     "LeadReview",
     "LeadStatus",
+    "OutreachMessage",
+    "OutreachOptOut",
+    "OutreachStatus",
     "PageType",
+    "ResolveStatus",
     "ReviewVerdict",
     "ScanConsoleLog",
     "ScanForm",

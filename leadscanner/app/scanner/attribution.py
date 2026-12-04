@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from playwright.async_api import BrowserContext, Error as PlaywrightError
 
 from app.config import settings
+from app.scanner.browser import close_browser_resource
 from app.models.base import AttributionRisk
 from app.scanner.patterns import ATTRIBUTION_FIELD_RE
 
@@ -120,7 +121,7 @@ async def run(
                 continue
             steps.append(await _snapshot(context, page))
     finally:
-        await page.close()
+        await close_browser_resource(page)
 
     if not steps:
         return AttributionResult(

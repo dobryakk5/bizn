@@ -28,6 +28,53 @@ async def test_health(client) -> None:
     assert response.json()["status"] == "ok"
 
 
+async def test_scan_queue_shows_latest_run_with_real_queue_position(client, session) -> None:
+    running = Company(company_name="Running site", url="https://running.ru", domain="running.ru")
+    pending_first = Company(company_name="Queue first", url="https://first.ru", domain="first.ru")
+    pending_second = Company(company_name="Queue second", url="https://second.ru", domain="second.ru")
+    finished = Company(company_name="Checked site", url="https://checked.ru", domain="checked.ru")
+    blocked = Company(company_name="Blocked site", url="https://blocked.ru", domain="blocked.ru")
+    session.add_all((running, pending_first, pending_second, finished, blocked))
+    await session.flush()
+    session.add_all([
+        ScanRun(company_id=pending_second.id, status=ScanStatus.COMPLETED, scanner_version="0.2.0"),
+        ScanRun(company_id=running.id, status=ScanStatus.RUNNING, scanner_version="0.3.0"),
+        ScanRun(company_id=pending_first.id, status=ScanStatus.PENDING, scanner_version="0.3.0"),
+        ScanRun(company_id=pending_second.id, status=ScanStatus.PENDING, scanner_version="0.3.0"),
+        ScanRun(
+            company_id=finished.id, status=ScanStatus.PARTIAL, scanner_version="0.3.0",
+            pages_scanned=3, pages_discovered=4,
+        ),
+        ScanRun(
+            company_id=blocked.id, status=ScanStatus.BLOCKED, scanner_version="0.3.0",
+            error_message="Сайт отклонил запрос",
+        ),
+    ])
+    await session.commit()
+
+    overview = await client.get("/scan-queue")
+    assert overview.status_code == 200
+    assert overview.headers["cache-control"] == "no-store"
+    assert overview.text.index("Running site") < overview.text.index("Queue first")
+    assert overview.text.index("Queue first") < overview.text.index("Queue second")
+    assert "0.2.0" not in overview.text
+
+    filtered = await client.get("/scan-queue", params={"q": "SECOND.RU", "view": "pending"})
+    assert "Queue second" in filtered.text
+    assert "Место 2" in filtered.text
+    assert "Queue first" not in filtered.text
+
+    results = await client.get("/scan-queue", params={"view": "finished", "page": 999})
+    assert f'href="/companies/{finished.id}"' in results.text
+    assert "Частичный результат" in results.text
+    assert "3 / 4" in results.text
+    assert "Queue second" not in results.text
+
+    failures = await client.get("/scan-queue", params={"view": "failed"})
+    assert "Сайт отклонил запрос" in failures.text
+    assert "Checked site" not in failures.text
+
+
 async def test_import_endpoint(client) -> None:
     content = (HEADER + "ООО ПромНасос,7700000001,https://promnasos.ru,pumps,91\n").encode()
 
@@ -89,6 +136,18 @@ async def test_scan_enqueues_without_scanning(client, session) -> None:
 
     assert response.status_code == 202
     assert response.json()["status"] == "PENDING"
+
+
+async def test_repeat_single_scan_returns_existing_run(client, session) -> None:
+    company = Company(company_name="A", url="https://a.ru", domain="a.ru")
+    session.add(company)
+    await session.commit()
+
+    endpoint = f"/api/companies/{company.id}/scan"
+    first = await client.post(endpoint)
+    second = await client.post(endpoint)
+    assert first.status_code == second.status_code == 202
+    assert first.json()["id"] == second.json()["id"]
 
 
 async def test_batch_scan_all_pending(client, session) -> None:
@@ -232,7 +291,10 @@ async def test_diagnostics_endpoints(client, session) -> None:
 
 
 async def test_company_card_renders_diagnostics_and_review_controls(client, session) -> None:
-    company = Company(company_name="Card", url="https://card.ru", domain="card.ru", has_forms=True)
+    company = Company(
+        company_name="Card", url="https://card.ru", domain="card.ru", has_forms=True,
+        email_addresses=["info@card.ru"], phone_numbers=["74951234567"],
+    )
     session.add(company)
     await session.flush()
     run = ScanRun(
@@ -248,4 +310,22 @@ async def test_company_card_renders_diagnostics_and_review_controls(client, sess
     assert response.status_code == 200
     assert "Diagnostics" in response.text
     assert "Результаты тестов" in response.text
+    assert 'href="mailto:info@card.ru"' in response.text
+    assert 'href="tel:+74951234567"' in response.text
+    assert (await client.get(f"/api/companies/{company.id}")).json()["phone_numbers"] == ["74951234567"]
     assert "Good finding" in response.text or "Проблем не зафиксировано" in response.text
+
+
+async def test_batch_rescan_older_than_days(client, session) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    session.add(Company(company_name="Старый", url="https://old.ru", domain="old.ru",
+                        scan_status=ScanStatus.COMPLETED, last_scan_at=datetime.now(UTC) - timedelta(days=10)))
+    await session.commit()
+
+    response = await client.post("/api/scans/batch", json={"rescan_older_than_days": 0})
+
+    assert response.status_code == 202
+    assert response.json()["queued"] == 1
+    both = await client.post("/api/scans/batch", json={"rescan_older_than_days": 7, "all_pending": True})
+    assert both.status_code == 400

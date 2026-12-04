@@ -184,11 +184,13 @@ async def _update_company(session: AsyncSession, run: ScanRun, result: ScanResul
         has_forms = any(page.forms for page in result.pages)
         systems = set((result.analytics or {}).get("systems") or [])
         severities = {issue.severity for issue in result.issues}
-        stored_emails = (
+        stored_emails, stored_phones = (
             await session.execute(
-                select(Company.email_addresses).where(Company.id == run.company_id)
+                select(Company.email_addresses, Company.phone_numbers)
+                .where(Company.id == run.company_id)
+                .with_for_update()
             )
-        ).scalar_one_or_none() or []
+        ).one()
         values |= {
             "digital_score": result.digital_score,
             "problem_score": result.problem_score,
@@ -199,8 +201,13 @@ async def _update_company(session: AsyncSession, run: ScanRun, result: ScanResul
             "has_catalog": bool(result.catalog_detected),
             "has_high_issue": Severity.HIGH in severities or Severity.CRITICAL in severities,
             "has_critical_issue": Severity.CRITICAL in severities,
-            "email_addresses": sorted(set(stored_emails) | set(result.email_addresses or [])),
+            "email_addresses": sorted(set(stored_emails or []) | set(result.email_addresses or [])),
         }
+        phones = set(result.unique_phones or []) | set(result.text_only_phones or [])
+        if phones:
+            if result.status == ScanStatus.PARTIAL:
+                phones.update(stored_phones or [])
+            values["phone_numbers"] = sorted(phones)
     await session.execute(
         update(Company).where(Company.id == run.company_id).values(**values)
     )

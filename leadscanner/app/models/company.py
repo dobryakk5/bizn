@@ -21,6 +21,7 @@ class Company(Base, TimestampMixin):
     domain: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     # Email из входного CSV и адреса, найденные на сайте последним успешным сканом.
     email_addresses: Mapped[list[str] | None] = mapped_column(JSONB)
+    phone_numbers: Mapped[list[str] | None] = mapped_column(JSONB)
 
     # приходит из внешнего модуля бизнес-фильтрации, 0-100 (ТЗ §6)
     company_value_score: Mapped[float | None] = mapped_column(Numeric(5, 2))

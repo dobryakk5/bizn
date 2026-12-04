@@ -1,0 +1,29 @@
+[Unit]
+Description=Lead Scanner outreach worker (поиск сайтов, черновики, отправка, ответы)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=exec
+User=leadscanner
+Group=leadscanner
+WorkingDirectory=/opt/leadscanner
+EnvironmentFile=/opt/leadscanner/.env
+ExecStart=/opt/leadscanner/.venv/bin/python -m app.workers.outreach_worker
+Restart=on-failure
+RestartSec=10
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=leadscanner-outreach
+
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

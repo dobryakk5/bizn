@@ -115,3 +115,29 @@ class CatalogSize(str, enum.Enum):
     SMALL = "SMALL"
     MEDIUM = "MEDIUM"
     LARGE = "LARGE"
+
+
+class ResolveStatus(str, enum.Enum):
+    """Поиск официального сайта кандидата (app/outreach/resolver.py)."""
+
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    # сайт найден, но уверенности не хватило для автоматического утверждения
+    FOUND = "FOUND"
+    NOT_FOUND = "NOT_FOUND"
+    # сайт утверждён (оператором или автоматически) — компания ушла в скан
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class OutreachStatus(str, enum.Enum):
+    """Жизненный цикл письма компании."""
+
+    DRAFT = "DRAFT"
+    # утверждено оператором, ждёт окна отправки
+    APPROVED = "APPROVED"
+    SENT = "SENT"
+    FAILED = "FAILED"
+    DISCARDED = "DISCARDED"
+    REPLIED = "REPLIED"
+    OPTED_OUT = "OPTED_OUT"

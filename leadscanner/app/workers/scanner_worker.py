@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.db import SessionLocal, engine
 from app.logging_config import setup_logging
-from app.models import Company, ScanRun, ScanStatus
+from app.models import Company
 from app.persistence import save_scan_result
 from app.scanner.browser import BrowserPool
 from app.scanner.runner import scan_company
@@ -18,6 +18,7 @@ from app.scanner.urls import extract_domain
 from app.workers import queue
 
 logger = logging.getLogger(__name__)
+REQUEUE_INTERVAL_SECONDS = 5
 
 
 class ScannerWorker:
@@ -31,12 +32,15 @@ class ScannerWorker:
     async def run(self) -> None:
         setup_logging(settings.log_level)
         logger.info("worker starting", extra={"operation": "startup", "count": self.concurrency})
-        await self.pool.start()
-        async with SessionLocal() as session:
-            await queue.requeue_stale(session)
-
+        next_requeue = 0.0
         try:
+            await self.pool.start()
             while not self._stopping.is_set():
+                if time.monotonic() >= next_requeue:
+                    async with SessionLocal() as session:
+                        await queue.requeue_stale(session)
+                    next_requeue = time.monotonic() + REQUEUE_INTERVAL_SECONDS
+
                 if len(self._in_flight) >= self.concurrency:
                     await asyncio.sleep(0.2)
                     continue
@@ -57,7 +61,7 @@ class ScannerWorker:
                     else None
                 )
                 task = asyncio.create_task(
-                    self._process(run.id, company.id, company.url, value_score)
+                    self._process(run.id, run.attempt, company.id, company.url, value_score)
                 )
                 self._in_flight.add(task)
                 task.add_done_callback(self._in_flight.discard)
@@ -65,8 +69,10 @@ class ScannerWorker:
             if self._in_flight:
                 logger.info("waiting for in-flight scans", extra={"count": len(self._in_flight)})
                 await asyncio.gather(*self._in_flight, return_exceptions=True)
-            await self.pool.stop()
-            await engine.dispose()
+            try:
+                await self.pool.stop()
+            finally:
+                await engine.dispose()
             logger.info("worker stopped", extra={"operation": "shutdown"})
 
     def stop(self) -> None:
@@ -77,55 +83,57 @@ class ScannerWorker:
             await asyncio.wait_for(self._stopping.wait(), timeout=seconds)
 
     async def _process(
-        self, run_id: int, company_id: int, url: str, company_value_score: float | None
+        self, run_id: int, attempt: int, company_id: int, url: str, company_value_score: float | None
     ) -> None:
-        domain = extract_domain(url)
         started = time.monotonic()
+        domain = None
 
-        async with self._semaphore, SessionLocal() as lock_session:
-            # лок держим на отдельной сессии всё время скана (ТЗ §51)
-            if not await queue.try_lock_domain(lock_session, domain):
-                logger.info("domain busy, requeued", extra={"domain": domain, "scan_id": run_id})
-                await self._release(run_id, ScanStatus.PENDING)
-                return
-            try:
-                result = await scan_company(
-                    self.pool,
-                    company_id=company_id,
-                    scan_id=run_id,
-                    url=url,
-                    company_value_score=company_value_score,
-                )
-                async with SessionLocal() as session:
-                    run = (
-                        await session.execute(select(ScanRun).where(ScanRun.id == run_id))
-                    ).scalar_one()
-                    await save_scan_result(session, run, result)
+        try:
+            domain = extract_domain(url)
+            async with self._semaphore, SessionLocal() as lock_session:
+                if not await queue.try_lock_domain(lock_session, domain):
+                    logger.info("domain busy, requeued", extra={"domain": domain, "scan_id": run_id})
+                    async with SessionLocal() as session:
+                        await queue.release_attempt(session, run_id, attempt)
+                    return
 
-                logger.info(
-                    "scan finished",
-                    extra={
-                        "scan_id": run_id,
-                        "company_id": company_id,
-                        "domain": domain,
-                        "status": result.status.value,
-                        "duration_ms": int((time.monotonic() - started) * 1000),
-                        "count": result.pages_scanned,
-                    },
-                )
-            except Exception as exc:  # noqa: BLE001 — один сайт не должен ронять worker
-                logger.exception("scan failed", extra={"scan_id": run_id, "domain": domain})
-                await self._release(run_id, ScanStatus.FAILED, str(exc)[:500])
-            finally:
-                await queue.unlock_domain(lock_session, domain)
+                try:
+                    result = await scan_company(
+                        self.pool,
+                        company_id=company_id,
+                        scan_id=run_id,
+                        attempt=attempt,
+                        url=url,
+                        company_value_score=company_value_score,
+                    )
+                    async with SessionLocal() as session:
+                        run = await queue.lock_attempt(session, run_id, attempt)
+                        if run is None:
+                            logger.info("ignoring obsolete scan attempt", extra={"scan_id": run_id})
+                            return
+                        await save_scan_result(session, run, result)
+                finally:
+                    try:
+                        await queue.unlock_domain(lock_session, domain)
+                    except (Exception, asyncio.CancelledError):
+                        await lock_session.invalidate()
+                        raise
 
-    async def _release(self, run_id: int, status: ScanStatus, error: str | None = None) -> None:
-        async with SessionLocal() as session:
-            run = (await session.execute(select(ScanRun).where(ScanRun.id == run_id))).scalar_one()
-            run.status = status
-            if error:
-                run.error_message = error
-            await session.commit()
+            logger.info(
+                "scan finished",
+                extra={
+                    "scan_id": run_id,
+                    "company_id": company_id,
+                    "domain": domain,
+                    "status": result.status.value,
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "count": result.pages_scanned,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 — один сайт не должен ронять worker
+            logger.exception("scan failed", extra={"scan_id": run_id, "domain": domain})
+            async with SessionLocal() as session:
+                await queue.release_attempt(session, run_id, attempt, f"{type(exc).__name__}: {exc}"[:500])
 
 
 def main() -> None:
