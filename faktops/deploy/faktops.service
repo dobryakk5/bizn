@@ -1,6 +1,6 @@
 [Unit]
 Description=FaktOps public website and lead form
-After=network.target
+After=network.target postgresql.service
 
 [Service]
 Type=exec
@@ -8,9 +8,7 @@ User=faktops
 Group=www-data
 WorkingDirectory=/var/www/faktops
 EnvironmentFile=-/etc/faktops/telegram.env
-Environment=LEADS_DB=/var/lib/faktops/leads.sqlite3
-StateDirectory=faktops
-StateDirectoryMode=0700
+EnvironmentFile=-/etc/faktops/database.env
 RuntimeDirectory=faktops
 RuntimeDirectoryMode=0750
 UMask=0007
