@@ -1,14 +1,15 @@
 [Unit]
 Description=FaktOps public website and lead form
-After=network.target
+After=network.target postgresql.service
 
 [Service]
 Type=exec
 User=faktops
 Group=www-data
 WorkingDirectory=/var/www/faktops
-EnvironmentFile=/etc/faktops/site.env
-EnvironmentFile=-/etc/faktops/smtp.env
+EnvironmentFile=-/etc/faktops/site.env
+EnvironmentFile=-/etc/faktops/telegram.env
+EnvironmentFile=-/etc/faktops/database.env
 RuntimeDirectory=faktops
 RuntimeDirectoryMode=0750
 UMask=0007

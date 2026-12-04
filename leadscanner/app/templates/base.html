@@ -9,7 +9,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/">B2B Lead Scanner</a>
-    <nav><a href="/">Скоринг</a><a href="/scan-queue"{% if request.url.path == '/scan-queue' %} aria-current="page"{% endif %}>Очередь сканов</a><a href="/candidates">Все компании</a><a href="/outreach">Рассылка</a></nav>
+    <nav><a href="/">Скоринг</a><a href="/?cohort=faktops-inbound">Заявки FaktOps</a><a href="/scan-queue"{% if request.url.path == '/scan-queue' %} aria-current="page"{% endif %}>Очередь сканов</a><a href="/candidates">Все компании</a><a href="/outreach">Рассылка</a></nav>
   </header>
   <main>{% block content %}{% endblock %}</main>
 </body>

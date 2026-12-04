@@ -1,6 +1,8 @@
 """Endpoints по компаниям (ТЗ §46)."""
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from app.scanner.urls import normalize_url, extract_domain
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -95,11 +97,26 @@ async def patch_company(
     company = await session.get(Company, company_id)
     if company is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
+    if payload.url is not None:
+        if company.cohort != "faktops-inbound" or company.url is not None:
+            raise HTTPException(409, "сайт можно добавить только входящему лиду без сайта")
+        try:
+            url = normalize_url(payload.url)
+            domain = extract_domain(url)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if await session.scalar(select(Company.id).where(Company.domain == domain)) is not None:
+            raise HTTPException(409, "домен уже есть в базе; сопоставьте лид вручную")
+        company.url, company.domain = url, domain
     if payload.lead_status is not None:
         company.lead_status = payload.lead_status
     if payload.internal_notes is not None:
         company.internal_notes = payload.internal_notes
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(409, "не удалось сохранить: проверьте уникальность сайта") from exc
     await session.refresh(company)
     return company
 
@@ -112,6 +129,8 @@ async def scan_company(
     company = await session.get(Company, company_id)
     if company is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "компания не найдена")
+    if not company.url or not company.domain:
+        raise HTTPException(409, "сначала укажите подтверждённый сайт")
     runs = await queue.enqueue(session, [company_id])
     run = runs[0] if runs else await queue.existing_run(session, company_id)
     if run is None:

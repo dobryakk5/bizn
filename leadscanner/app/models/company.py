@@ -16,9 +16,9 @@ class Company(Base, TimestampMixin):
     inn: Mapped[str | None] = mapped_column(String(12), index=True)
     company_name: Mapped[str] = mapped_column(Text, nullable=False)
     industry: Mapped[str | None] = mapped_column(String(100), index=True)
-    url: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # нормализованный registrable domain; по нему ловим дубли при импорте (ТЗ §45)
-    domain: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    domain: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
     # Email из входного CSV и адреса, найденные на сайте последним успешным сканом.
     email_addresses: Mapped[list[str] | None] = mapped_column(JSONB)
     phone_numbers: Mapped[list[str] | None] = mapped_column(JSONB)

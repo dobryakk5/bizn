@@ -1,5 +1,5 @@
 [Unit]
-Description=Lead Scanner API (Hetzner public UI)
+Description=Lead Scanner API (Hetzner behind authenticated Nginx)
 After=network.target postgresql.service
 Requires=postgresql.service
 
@@ -7,7 +7,7 @@ Requires=postgresql.service
 Type=exec
 WorkingDirectory=/var/py/bizn/leadscanner
 EnvironmentFile=/var/py/bizn/leadscanner/.env
-ExecStart=/var/py/bizn/leadscanner/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8010
+ExecStart=/var/py/bizn/leadscanner/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal

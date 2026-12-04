@@ -20,9 +20,9 @@ if(dialog && form){
    const response=await fetch(form.action,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(data),signal:controller.signal});
    const result=await response.json();
    if(!response.ok||result.ok!==true)throw new Error(typeof result.error==='string'?result.error:'');
-   form.reset(); status.dataset.state='success'; status.textContent='Заявка принята. Спасибо! Свяжемся с вами по указанному контакту.';
+   form.reset(); status.dataset.state='success'; status.textContent='Заявка сохранена. Спасибо! Свяжемся с вами по указанному контакту.';
    window.dispatchEvent(new Event('faktops-lead-accepted'));
-  }catch(error){status.dataset.state='error'; status.textContent='Не удалось подтвердить отправку. '+(error.message && error.message.length<160 && !/JSON|Unexpected|fetch|abort/i.test(error.message)?error.message+' ':'')+'Попробуйте позже или напишите на Pavel@FaktOps.ru либо в Telegram @Pavel_Architect.';}
+  }catch(error){status.dataset.state='error'; status.textContent='Не удалось подтвердить отправку. '+(error.message && error.message.length<160 && !/JSON|Unexpected|fetch|abort/i.test(error.message)?error.message+' ':'')+'Попробуйте позже или напишите в Telegram @Pavel_Architect.';}
   finally{clearTimeout(timer);pending=false;submit.disabled=false;submit.textContent='Отправить заявку';}
  });
 }

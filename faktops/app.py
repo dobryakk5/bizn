@@ -4,15 +4,11 @@ import json
 import logging
 import os
 import re
-import smtplib
-import ssl
 import time
 from collections import defaultdict, deque
-from email.message import EmailMessage
 from pathlib import Path
-
-import psycopg
-from psycopg.types.json import Jsonb
+from contextlib import asynccontextmanager, suppress
+from lead_outbox import save_lead, process_one, telegram_config
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
@@ -20,13 +16,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 log = logging.getLogger("faktops")
-RECIPIENT = "Pavel@FaktOps.ru"
 MAX_BYTES = 16000
 attempts = defaultdict(deque)
 global_attempts = deque()
-db_slots = asyncio.Semaphore(5)
 
 
 def error(status, message):
@@ -71,63 +64,37 @@ def validated(data):
             raise ValueError("Проверьте длину и содержание полей.")
         values[key] = value
     contact = values["contact"]
-    is_email = bool(re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", contact))
     is_telegram = bool(re.fullmatch(r"@[A-Za-z0-9_]{5,32}", contact))
     is_phone = bool(re.fullmatch(r"\+?[0-9() .-]+", contact)) and 7 <= len(re.sub(r"[^0-9]", "", contact)) <= 15
-    if not (is_email or is_telegram or is_phone):
-        raise ValueError("Укажите рабочий email, Telegram в формате @username или телефон.")
+    if not (is_telegram or is_phone):
+        raise ValueError("Укажите Telegram в формате @username или телефон.")
     return values
 
 
-def db_connect():
-    return psycopg.connect(os.environ["LEADS_DATABASE_URL"], connect_timeout=3,
-                           options="-c statement_timeout=5000")
+async def deliver_outbox():
+    while True:
+        try:
+            sent = await asyncio.to_thread(process_one)
+        except Exception as exc:
+            log.warning("Lead outbox error: %s", type(exc).__name__)
+            sent = False
+        await asyncio.sleep(1 if sent else 5)
 
 
-def save_lead(values):
-    with db_connect() as db:
-        db.execute("INSERT INTO leads (payload) VALUES (%s)", (Jsonb(values),))
+@asynccontextmanager
+async def lifespan(app):
+    if telegram_config() is None:
+        log.warning("Telegram not configured; leads will be queued locally")
+    task = asyncio.create_task(deliver_outbox())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
-def send_lead(values):
-    host = os.environ.get("SMTP_HOST", "").strip()
-    user = os.environ.get("SMTP_USER", "").strip()
-    password = os.environ.get("SMTP_PASSWORD", "")
-    sender = os.environ.get("SMTP_FROM", "").strip() or user
-    mode = os.environ.get("SMTP_SECURITY", "starttls").lower()
-    if not host or not sender or mode not in {"ssl", "starttls"} or bool(user) != bool(password):
-        raise RuntimeError("SMTP is not configured")
-    port = int(os.environ.get("SMTP_PORT", "465" if mode == "ssl" else "587"))
-    msg = EmailMessage()
-    msg["From"] = sender
-    msg["To"] = os.environ.get("SMTP_TO", "").strip() or RECIPIENT
-    msg["Subject"] = "FaktOps — новая заявка на пилот"
-    if re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", values["contact"]):
-        msg["Reply-To"] = values["contact"]
-    msg.set_content("\n".join([
-        "Новая заявка с сайта FaktOps", "",
-        "Компания: " + (values["company"] or "Не указана"),
-        "Контакт: " + values["contact"],
-        "Сценарий: " + (values["scenario"] or "Не указан"),
-        "Системы: " + (values["systems"] or "Не указаны"),
-        "Описание: " + (values["note"] or "Не указано"),
-        "", "Согласие на обратную связь: да",
-    ]))
-    context = ssl.create_default_context()
-    if mode == "ssl":
-        client = smtplib.SMTP_SSL(host, port, timeout=8, context=context)
-    else:
-        client = smtplib.SMTP(host, port, timeout=8)
-    with client:
-        if mode == "starttls":
-            client.ehlo()
-            client.starttls(context=context)
-            client.ehlo()
-        if user:
-            client.login(user, password)
-        refused = client.send_message(msg)
-        if refused:
-            raise RuntimeError("Recipient refused")
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 @app.post("/api/lead")
@@ -155,13 +122,11 @@ async def lead(request: Request):
     except (ValueError, UnicodeError) as exc:
         return error(422, str(exc) if isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)) else "Проверьте поля формы.")
     try:
-        async with db_slots:
-            await asyncio.to_thread(save_lead, values)
+        lead_id = await asyncio.to_thread(save_lead, values)
     except Exception as exc:
-        # Do not log request content, credentials, or SMTP response details.
         log.warning("Lead storage failed: %s", type(exc).__name__)
-        return error(503, "Форма временно недоступна.")
-    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        return error(503, "Не удалось сохранить заявку. Попробуйте позже или напишите в Telegram.")
+    return JSONResponse({"ok": True, "lead_id": lead_id}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/metrika.js")

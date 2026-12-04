@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import storage
@@ -87,6 +87,8 @@ async def leads(
         has_critical_issue=_bool_filter(has_critical_issue),
     )
     stmt = apply_company_filters(select(Company), filters).order_by(
+        case((Company.cohort == 'faktops-inbound', 0), else_=1),
+        case((Company.cohort == 'faktops-inbound', Company.id), else_=0).desc(),
         Company.lead_score.desc().nullslast(), Company.id
     ).limit(200)
     rows = list((await session.execute(stmt)).scalars())
@@ -336,11 +338,16 @@ async def company_card(
             reviews = list((await session.execute(select(LeadReview).where(LeadReview.scan_issue_id.in_([issue.id for issue in issues])))).scalars())
             reviews_by_issue = {review.scan_issue_id: review for review in reviews}
 
+    inbound = None
+    if company.cohort == "faktops-inbound":
+        inbound = (await session.execute(text(
+            "SELECT id,created,payload,sent FROM faktops_leads WHERE company_id=:company_id"
+        ), {"company_id": company_id})).mappings().one_or_none()
     return templates.TemplateResponse(
         request,
         "company.html",
         {
-            "company": company, "run": run, "pages": pages, "issues": issues, "forms": forms,
+            "company": company, "inbound": inbound, "run": run, "pages": pages, "issues": issues, "forms": forms,
             "console": console, "network": network, "reviews_by_issue": reviews_by_issue,
             "lead_statuses": list(LeadStatus), "why_interesting": _why_interesting(company, run, issues),
             "report_checks": _report_checks(company, run, pages, forms, console, network, issues),
