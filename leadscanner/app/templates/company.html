@@ -4,10 +4,20 @@
 <p><a href="/">&larr; Leads</a></p>
 <h1>{{ company.company_name }}</h1>
 <div class="company-contacts">
-  <span>Сайт <a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a></span>
+  <span>Сайт {% if company.url %}<a href="{{ company.url }}" rel="noopener noreferrer" target="_blank">{{ company.domain }}</a>{% else %}не указан{% endif %}</span>
   {% if company.inn %}<span>ИНН {{ company.inn }}</span>{% endif %}
   {% if company.cohort %}<span>{{ company.cohort }}</span>{% endif %}
 </div>
+{% if inbound %}
+<section class="review-card"><h2>Входящая заявка FaktOps №{{ inbound.id }}</h2>
+<p class="meta">{{ inbound.created }} · {{ 'Уведомление отправлено' if inbound.sent else 'Уведомление ожидает отправки' }}</p>
+<dl><dt>Контакт</dt><dd>{% if inbound.payload.contact.startswith('@') %}<a href="https://t.me/{{ inbound.payload.contact[1:] }}" target="_blank" rel="noopener noreferrer">{{ inbound.payload.contact }}</a>{% else %}{{ inbound.payload.contact }}{% endif %}</dd>
+<dt>Сценарий</dt><dd>{{ inbound.payload.scenario or 'Не указан' }}</dd><dt>Системы</dt><dd>{{ inbound.payload.systems or 'Не указаны' }}</dd><dt>Описание задачи</dt><dd>{{ inbound.payload.note or 'Не указано' }}</dd></dl>
+{% if not company.url %}<form id="inbound-website"><label>Проверенный официальный сайт<input name="url" required maxlength="2000" placeholder="https://example.ru"></label><button>Сохранить сайт</button><span class="form-message" id="inbound-website-message"></span></form>
+<p class="meta">После сохранения можно запустить скоринг вручную. Не вводите сайт до проверки принадлежности компании.</p>
+<script>document.getElementById('inbound-website').addEventListener('submit',async e=>{e.preventDefault();const m=document.getElementById('inbound-website-message');try{const r=await fetch('/api/companies/{{ company.id }}',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:e.target.elements.url.value})});if(!r.ok){const d=await r.json();throw Error(typeof d.detail==='string'?d.detail:'Ошибка сохранения');}location.reload();}catch(err){m.textContent=err.message;}});</script>{% endif %}
+</section>
+{% endif %}
 <section class="company-contact-card" aria-labelledby="company-contacts-title">
   <h2 id="company-contacts-title">Контакты</h2>
   <dl>
@@ -32,7 +42,7 @@
   </dl>
 </section>
 
-<div class="card-actions"><button type="button" id="scan-company" {% if company.scan_status and company.scan_status.value in ('PENDING', 'RUNNING') %}disabled{% endif %}>{% if company.scan_status %}Пересчитать скоринг{% else %}Запустить скоринг{% endif %}</button><span id="scan-company-message" class="form-message"></span></div>
+<div class="card-actions"><button type="button" id="scan-company" {% if not company.url or not company.domain or (company.scan_status and company.scan_status.value in ('PENDING', 'RUNNING')) %}disabled{% endif %}>{% if company.scan_status %}Пересчитать скоринг{% else %}Запустить скоринг{% endif %}</button><span id="scan-company-message" class="form-message"></span></div>
 
 <section class="scores"><div><span>Company Value</span><b>{{ '%.0f'|format(company.company_value_score) if company.company_value_score is not none else '—' }}</b></div><div><span>Digital</span><b>{{ '%.0f'|format(company.digital_score) if company.digital_score is not none else '—' }}</b></div><div><span>Problem</span><b>{{ '%.0f'|format(company.problem_score) if company.problem_score is not none else '—' }}</b></div><div class="total"><span>Lead Score</span><b>{{ '%.0f'|format(company.lead_score) if company.lead_score is not none else '—' }}</b></div></section>
 {% if why_interesting %}<section><h2>Почему компания интересна</h2><ul class="why">{% for item in why_interesting %}<li>{{ item }}</li>{% endfor %}</ul></section>{% endif %}

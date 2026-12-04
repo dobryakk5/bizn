@@ -24,7 +24,7 @@ async def enqueue(session: AsyncSession, company_ids: list[int]) -> list[ScanRun
             cast(literal(ScanStatus.PENDING.name), ScanRun.status.type),
             literal(SCANNER_VERSION),
         )
-        .where(Company.id.in_(requested_ids))
+        .where(Company.id.in_(requested_ids), Company.url.is_not(None), Company.domain.is_not(None))
         .order_by(Company.id)
     )
     stmt = (

@@ -20,9 +20,14 @@ def connection():
 
 def save_lead(values):
     with connection() as conn:
+        company_id = conn.execute(
+            "INSERT INTO companies(company_name,cohort,lead_status) "
+            "VALUES (%s,'faktops-inbound','NEW') RETURNING id",
+            (values.get("company") or "Входящая заявка FaktOps",)
+        ).fetchone()[0]
         return conn.execute(
-            "INSERT INTO faktops_leads(payload) VALUES (%s) RETURNING id",
-            (Jsonb(values),)
+            "INSERT INTO faktops_leads(company_id,payload) VALUES (%s,%s) RETURNING id",
+            (company_id, Jsonb(values))
         ).fetchone()[0]
 
 
@@ -61,7 +66,6 @@ def notify(lead_id, values, config):
 def process_one():
     failed = False
     with connection() as conn:
-        conn.execute("DELETE FROM faktops_leads WHERE sent < now() - interval '30 days'")
         config = telegram_config()
         if config is None:
             return False

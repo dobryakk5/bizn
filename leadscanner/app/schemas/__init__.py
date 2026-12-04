@@ -24,8 +24,8 @@ class CompanyOut(ORMModel):
     inn: str | None
     company_name: str
     industry: str | None
-    url: str
-    domain: str
+    url: str | None
+    domain: str | None
     email_addresses: list[str] | None
     phone_numbers: list[str] | None = None
     company_value_score: float | None
@@ -54,6 +54,7 @@ class CompanyPatch(BaseModel):
 
     lead_status: LeadStatus | None = None
     internal_notes: str | None = None
+    url: str | None = Field(None, max_length=2000)
 
 
 class ScanRunOut(ORMModel):
