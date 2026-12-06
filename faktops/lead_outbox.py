@@ -43,12 +43,13 @@ def notify(lead_id, values, config):
     token, chat = config
     text = "\n".join([
         f"FaktOps — новая заявка №{lead_id}",
-        "Компания: " + (values["company"] or "Не указана"),
+        *(["Компания: " + values["company"]] if values.get("company") else []),
         "Сайт для бесплатного анализа: " + (values.get("site_url") or "Не указан"),
+        "Email: " + (values.get("email") or "Не указан"),
         "Контакт для результатов: " + values["contact"],
-        "Сценарий: " + (values["scenario"] or "Не указан"),
-        "Системы: " + (values["systems"] or "Не указаны"),
-        "Описание: " + (values["note"] or "Не указано"),
+        *(["Сценарий: " + values["scenario"]] if values.get("scenario") else []),
+        *(["Системы: " + values["systems"]] if values.get("systems") else []),
+        "Описание: " + (values.get("note") or "Не указано"),
         "Согласие на обработку и обратную связь: да",
     ])
     req = Request(

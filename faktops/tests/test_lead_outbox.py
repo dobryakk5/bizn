@@ -72,6 +72,16 @@ class OutboxTests(unittest.TestCase):
             self.assertEqual(row[1], 2)
         self.assertFalse(process_one())
 
+    def test_email_only_address_persisted_without_scan_target(self):
+        values = {"contact": "@example_user", "site_url": "", "email": "info@example.ru", "note": ""}
+        lead_id = save_lead(values)
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT c.url,c.domain,c.scan_status,f.payload FROM companies c "
+                "JOIN faktops_leads f ON f.company_id=c.id WHERE f.id=%s", (lead_id,)
+            ).fetchone()
+            self.assertEqual(row, (None, None, None, values))
+
     def test_no_bot_preserves_pending(self):
         lead_id = save_lead({"contact": "@example_user"})
         with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": ""}):

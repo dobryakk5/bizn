@@ -77,6 +77,26 @@ def normalize_requested_site(value):
     return parsed.scheme + "://" + host
 
 
+EMAIL_RE = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def split_requested_address(value):
+    """Classify a submitted address; an email never becomes a scan target."""
+    if len(value) <= 254 and EMAIL_RE.fullmatch(value):
+        local, domain = value.rsplit("@", 1)
+        if len(local) <= 64 and len(domain) <= 253:
+            return "", local + "@" + domain.lower()
+    try:
+        return normalize_requested_site(value), ""
+    except ValueError:
+        raise ValueError("Укажите адрес сайта или корректный email, например example.ru или info@example.ru.") from None
+
+
 def validated(data):
     if not isinstance(data, dict) or data.get("website") or data.get("consent") != "yes":
         raise ValueError("Проверьте форму и согласие на обратную связь.")
@@ -95,7 +115,7 @@ def validated(data):
         ):
             raise ValueError("Проверьте длину и содержание полей.")
         values[key] = value
-    values["site_url"] = normalize_requested_site(values["site_url"])
+    values["site_url"], values["email"] = split_requested_address(values["site_url"])
     contact = values["contact"]
     is_telegram = bool(re.fullmatch(r"@[A-Za-z0-9_]{5,32}", contact))
     is_phone = bool(re.fullmatch(r"\+?[0-9() .-]+", contact)) and 7 <= len(re.sub(r"[^0-9]", "", contact)) <= 15
